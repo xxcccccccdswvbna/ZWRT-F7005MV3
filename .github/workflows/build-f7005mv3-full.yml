@@ -179,7 +179,7 @@ jobs:
           ccache --version | head -1
           df -h /
 
-      - name: Check host LLVM / BTF toolchain
+      - name: Check host LLVM / BPF toolchain
         run: |
           echo "--- eBPF 需要 clang>=12 及 llc/opt/llvm-dis/llvm-strip"
           clang --version | head -1
@@ -747,7 +747,7 @@ jobs:
           prefix="zwrt-${DEVICE_LABEL}-${VARIANT}-"
           gh api --paginate "repos/${REPO}/releases?per_page=100" \
             --jq '.[].tag_name' \
-            | grep -F "${prefix}" \
+            | awk -v prefix="${prefix}" 'index($0, prefix) == 1' \
             | sort \
             | head -n -3 \
             | while read -r tag; do
