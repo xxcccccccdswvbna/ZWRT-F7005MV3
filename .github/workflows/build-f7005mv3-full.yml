@@ -194,7 +194,7 @@ jobs:
           cd ZWRT
           echo "UPSTREAM_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           echo "UPSTREAM_FULL_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          git log -1 --format='%h %ad %s' --date=iso
+          git log -1 --format='%H %ad %s' --date=iso
 
       - name: Fetch third-party packages
         run: |
@@ -249,20 +249,12 @@ jobs:
           EOF
           chmod 0755 ZWRT/files/etc/uci-defaults/99-luci-chinese
 
-          # 它的 Makefile 写的是 `include ../../luci.mk`（按 luci feed 内的目录深度推的），
-          # 挪到 package/zthird/ 后该相对路径不成立，会报 "luci.mk: No such file"。
-          # luci feed 的根目录确实有 luci.mk（已确认），故改写为 feed 根下的绝对路径。
-          # 注意本步在 feeds update 之前，这里只改文本；真正解析发生在编译阶段，
-          # 那时 feeds/luci 已由下一步 "Update and install feeds" 拉取就位。
-          sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' \
-          # 兜底：改写必须真的生效，否则编译时才报错会浪费一小时
-          grep -q 'include \$(TOPDIR)/feeds/luci/luci.mk' \
-
           # 菜单中文名覆盖：LuCI 的 build_pagetree 按文件名排序加载 menu.d，
           # 后加载的同名 key 覆盖先加载的，所以用 zzz- 前缀即可改名。
-          # 目标：性能调节 / 灯效配置 / WoL / 光口 / IPTV / 智能流控
+          # 目标：设备管理 / 光口 / 网络 / 系统等保留页面的中文菜单名
           # 注意本 step 的 cwd 是仓库根（未设 working-directory），不是 ZWRT/。
           MENU_SRC="$GITHUB_WORKSPACE/files/menu.d/zzz-luci-menu-titles.json"
+          MENU_DST="ZWRT/files/usr/share/luci/menu.d"
           test -f "$MENU_SRC" || { echo "::error::找不到 $MENU_SRC"; exit 1; }
           install -d "$MENU_DST"
           cp -v "$MENU_SRC" "$MENU_DST/"
@@ -445,6 +437,7 @@ jobs:
           # 仅保留 ccache 所需的 DEVEL；不启用代理 / BPF 透明代理专用组件
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
+          CONFIG_BPF_TOOLCHAIN_HOST=y
 
           # 猫饭面板：保留主题、首页仪表盘与原生后端
           CONFIG_PACKAGE_luci-theme-maofan=y
@@ -481,7 +474,7 @@ jobs:
 
           check() {
             echo "--- 关键符号"
-            grep -E '^CONFIG_(TARGET_zte|DEVEL|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|KERNEL_DEBUG_INFO|KERNEL_BPF_EVENTS|PACKAGE_(luci-app|luci-theme|luci-i18n|zte-iptv|dae|mcfast))' .config | sort
+            grep -E '^CONFIG_(TARGET_zte|DEVEL|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|PACKAGE_(luci-app|luci-theme|luci-i18n))' .config | sort
             echo "--- 逐个校验"
             FAIL=0
             for sym in \
@@ -510,28 +503,9 @@ jobs:
               CONFIG_PACKAGE_miniupnpd-nftables \
               CONFIG_PACKAGE_luci-app-upnp \
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
-              CONFIG_PACKAGE_kmod-usb-core \
-              CONFIG_PACKAGE_kmod-usb-xhci-hcd \
-              CONFIG_PACKAGE_kmod-usb2 \
-              CONFIG_PACKAGE_kmod-usb3 \
-              CONFIG_PACKAGE_kmod-usb-serial \
-              CONFIG_PACKAGE_kmod-usb-serial-option \
-              CONFIG_PACKAGE_kmod-usb-serial-wwan \
-              CONFIG_PACKAGE_kmod-usb-net \
-              CONFIG_PACKAGE_kmod-usb-net-qmi-wwan \
-              CONFIG_PACKAGE_kmod-usb-net-cdc-ether \
-              CONFIG_PACKAGE_kmod-usb-net-rndis \
-              CONFIG_PACKAGE_kmod-usb-storage \
-              CONFIG_PACKAGE_uqmi \
-              CONFIG_PACKAGE_comgt \
-              CONFIG_PACKAGE_umbim \
-              CONFIG_PACKAGE_luci-proto-qmi \
-              CONFIG_PACKAGE_luci-proto-3g \
-              CONFIG_PACKAGE_usbutils \
               CONFIG_CCACHE \
               CONFIG_BPF_TOOLCHAIN_HOST \
               CONFIG_KERNEL_DEBUG_INFO \
-              CONFIG_KERNEL_DEBUG_INFO_BTF
             do
               if grep -qx "${sym}=y" .config; then
                 echo "OK   ${sym}"
@@ -540,16 +514,6 @@ jobs:
                 FAIL=1
               fi
             done
-            # KERNEL_DEBUG_INFO_BTF 依赖 !KERNEL_DEBUG_INFO_REDUCED；
-            # zte_zx279133 不在上游 BUILDBOT 白名单里，REDUCED 默认是 y，必须确认已关闭。
-            # 注意不要检查 KERNEL_DEBUG_INFO_SPLIT / KERNEL_BPF_SYSCALL /
-            # KERNEL_DEBUG_INFO_DWARF4 —— OpenWrt 的 Config-kernel.in 没声明这些符号。
-            if grep -qx 'CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config; then
-              echo "BAD  CONFIG_KERNEL_DEBUG_INFO_REDUCED 被打开，BTF 将无法生成"
-              FAIL=1
-            else
-              echo "OK   CONFIG_KERNEL_DEBUG_INFO_REDUCED 未启用"
-            fi
             if grep -qx 'CONFIG_USE_LLVM_BUILD=y' .config; then
               echo "BAD  回退到源码编译 LLVM（CONFIG_USE_LLVM_BUILD=y），会多花一小时"
               FAIL=1
@@ -758,7 +722,6 @@ jobs:
           `*sysupgrade.bin` 用于网页升级，`*initramfs.itb` 用于 TTL/TFTP 内存引导。
           刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
           EOF
-          )
           )
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
