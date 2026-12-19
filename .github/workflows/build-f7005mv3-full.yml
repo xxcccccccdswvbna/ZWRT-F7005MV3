@@ -608,6 +608,7 @@ jobs:
             for sym in \
               CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE} \
               CONFIG_TARGET_ROOTFS_INITRAMFS \
+              CONFIG_LUCI_LANG_zh_Hans \
               CONFIG_PACKAGE_luci-app-zte-iptv \
               CONFIG_PACKAGE_zte-iptv-omcproxy \
               CONFIG_PACKAGE_zte-iptv-msd \
@@ -697,6 +698,7 @@ jobs:
           if ! check; then
             echo "==> 第一轮有符号被 Kconfig 丢弃，追加后重跑一次 defconfig"
             cat >> .config <<EOF
+          CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_zte-iptv-omcproxy=y
           CONFIG_PACKAGE_zte-iptv-msd=y
