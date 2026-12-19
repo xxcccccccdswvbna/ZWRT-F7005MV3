@@ -1,4 +1,6 @@
-# ZWRT-F7005MV3
+# ZWRT-F7005MV3 PlusCN 1.0
+
+本 README 对应 Fork 的 `pluscn-1.0` 定制分支；上游原始 `full` 分支保持不变。
 
 GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **ZTE ZXHN F7005MV3** 固件，
 并在纯上游代码的基础上额外内置猫饭主题与配套面板。
@@ -70,16 +72,17 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 分支与版本
 
-只有一个分支 `full`、一个工作流 `build-f7005mv3-full.yml`，产出：
+此 Fork 当前维护 `pluscn-1.0`，工作流文件仍为 `.github/workflows/build-f7005mv3-full.yml`，但工作流显示名称、Release tag 和发布目标均已改为 PlusCN 1.0。所有修改只提交到 `pluscn-1.0`，不改动 `full`。
 
 | 分支 | 内容 | Release tag |
 |---|---|---|
-| `full` | 上游 6 个插件 + 猫饭主题与面板 + WireGuard + WoL 监控 | `zwrt-F7005MV3-full-<日期>-<sha>` |
+| `pluscn-1.0` | 上游 full 功能 + 猫饭主题/面板 + WireGuard/WoL + MQTT + AdGuard Home + MosDNS v5 + nftables UPnP | `zwrt-F7005MV3-pluscn-1.0-<日期>-<sha>` |
 
-> 原来的 `main` 分支（不带上游 6 插件的 plus 精简版）已移除，
-> 因为实际使用中只用 full 版，维护两套反而不利于保持一致性。
+**固件源码上游：** `fxfall/ZWRT` 的 `next` 分支。工作流在每次启动时执行 `git clone --depth 1 --branch next`，因此拉取的是启动时 `next` 的最新提交，并把实际 SHA 写入构建日志和 Release；不是固定在某个旧版 `master`。
 
-内置的 6 个上游插件（都是上游树内置包，无 feed、无源码改动）：
+> `next` 是活跃开发分支，最新不等于已在 F7005MV3 真机验证稳定。当前工作流会在编译前检查 PON 关键补丁标记，但这不能替代刷机后的 O5 / OMCI / PPPoE 实测。
+
+上游 full 基础配置保留的 6 个组件：
 
 - `luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）
 - `luci-app-prism` — 轻量透明代理 + NPU TUN 直通
@@ -88,13 +91,20 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 - `mcfast` — 组播入口 eBPF 快转
 - `luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）
 
-另外内置：
+> 说明：Prism、FlowProxy、DAE 是上游 full 基础配置原有的代理相关组件；本分支没有额外引入 ShellCrash。若要从固件中彻底去掉上述上游组件，需要另行调整 full 基础包选择。
 
-- **WireGuard VPN** — `kmod-wireguard`（内核模块）+ `wireguard-tools`（`wg` 用户态）+ `luci-proto-wireguard`（LuCI 配置页）
-- **`luci-app-wolmon`** — 局域网唤醒监控（[my1639963/luci-app-wolmon](https://github.com/my1639963/luci-app-wolmon)），ARP 发现 + ping 实时设备状态
+PlusCN 1.0 额外内置：
 
-为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST`，避免源码编译 LLVM）
-与内核 `CONFIG_DEBUG_INFO_BTF`；编译后会校验 manifest 里 16 个包全部进镜像、内核 BTF 已落地，缺一即失败。
+- **WireGuard** — `kmod-wireguard` + `wireguard-tools` + `luci-proto-wireguard`
+- **WoL 监控** — `luci-app-wolmon`
+- **Mosquitto MQTT** — `mosquitto-ssl` + `mosquitto-client-ssl` + LuCI 管理页 + 简体中文翻译
+- **AdGuard Home** — `adguardhome` 核心 + 带简体中文翻译的 LuCI 管理页
+- **MosDNS v5** — `mosdns` + LuCI 管理页 + `geo2txt` + `v2ray-geoip` / `v2ray-geosite` + 简体中文翻译
+- **UPnP** — `miniupnpd-nftables` + LuCI 管理页 + 简体中文翻译
+
+**DNS / 服务安全默认值：** AdGuard Home 与 MosDNS 默认不启用；AdGuard Home 的 redirect 默认是 `none`，MosDNS 的 redirect 默认关闭；UPnP 默认 `enabled=0`。不会在首次启动时自动抢占 DNS 53 端口或自动开放 UPnP 映射。LuCI 默认语言设为简体中文。
+
+为支持上游 full 中的 eBPF 组件，仍启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST`）与内核 `CONFIG_DEBUG_INFO_BTF`；工作流会校验关键包是否进入镜像。
 
 
 ## 机型信息
@@ -121,6 +131,15 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 | `wireguard-tools` | 上游树 | `wg` 用户态工具 + netifd 协议脚本（**依赖 `kmod-wireguard`**） |
 | `luci-proto-wireguard` | 上游 luci feed | WireGuard 的 LuCI 接口配置页 |
 | `luci-app-wolmon` | [my1639963/luci-app-wolmon](https://github.com/my1639963/luci-app-wolmon) | WoL 监控面板（ARP 发现 + ping 实时状态） |
+| `mosquitto-ssl` / `mosquitto-client-ssl` | 上游 packages feed | MQTT Broker 与客户端工具 |
+| `luci-app-mosquitto` / `luci-i18n-mosquitto-zh-cn` | 上游 luci feed | MQTT 管理页与简体中文 |
+| `adguardhome` | 上游 packages feed | AdGuard Home 核心程序 |
+| `luci-app-adguardhome` / `luci-i18n-adguardhome-zh-cn` | [MinimaxFlora/luci-app-adguardhome](https://github.com/MinimaxFlora/luci-app-adguardhome) | 管理页与简体中文 |
+| `mosdns` / `luci-app-mosdns` | [sbwml/luci-app-mosdns](https://github.com/sbwml/luci-app-mosdns/tree/v5) | MosDNS v5 核心与 LuCI 管理页 |
+| `geo2txt` | 同上仓库 | GeoIP / Geosite 数据处理工具 |
+| `v2ray-geoip` / `v2ray-geosite` | 当前 pinned packages feed | MosDNS 所需地理数据 |
+| `miniupnpd-nftables` | 上游 packages feed | nftables 后端 UPnP 服务 |
+| `luci-app-upnp` / `luci-i18n-upnp-zh-cn` | 上游 luci feed | UPnP 管理页与简体中文 |
 
 > **WireGuard 三者缺一不可**：`kmod-wireguard` 提供内核模块，`wireguard-tools` 提供 `wg` 命令，
 > `luci-proto-wireguard` 提供 LuCI 配置页。`wireguard-tools` 的 `DEPENDS` 里写死了
@@ -163,7 +182,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 触发方式
 
-- **Actions → Build ZWRT F7005MV3 full → Run workflow**（在 `full` 分支）
+- **Actions → Build ZWRT F7005MV3 PlusCN 1.0 → Run workflow**，选择 `pluscn-1.0` 分支。当前工作流的 push 触发也只监听 `pluscn-1.0`。
 - 编译成功后自动发布到 **Releases**，tag 见上表；同名 tag 重复构建会覆盖资产。
 - `tag` 输入可选：留空自动生成，填了就用你的 tag。
 - 修改 `.md` 或工作流文件本身不会触发构建（`paths-ignore`）。
@@ -176,13 +195,13 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 - `*initramfs.itb` — 内存引导（TTL / TFTP 救砖用）
 - `sha256sums`、`*manifest`、`profiles.json`
 
-打包后校验 16 个包（含内核 BTF 与 WireGuard 内核符号）是否真的进了镜像，缺一个就判构建失败。
+打包后校验 32 个目标包是否真的进入镜像，缺一个就判构建失败；Go 模块缓存会在每次构建前清空，避免 DAE / MosDNS / AdGuard Home 编译时复用损坏缓存。
 
 ## 产物与 manifest 预期
 
-`*squashfs-sysupgrade.bin` 约 27 MB（含 6 个上游插件 + BTF + WireGuard + 猫饭套件）。
+`*squashfs-sysupgrade.bin` 的最终体积以本次构建产物为准；PlusCN 增加了 AdGuard Home、MosDNS v5 与地理数据，不能沿用基础 full 版的体积估算。
 
-manifest 应包含（16 个目标包，另含自动带入的中文语言包）：
+manifest 应包含原有 16 个基础包，以及本分支追加的以下 16 个包（另含自动生成的中文语言包）：
 
 ```
 luci-app-zte-iptv - 2.0.0-r10      zte-iptv-omcproxy - 1.0.0-r2
@@ -194,6 +213,11 @@ maofan-data - 1.3.0-r1             maofan-stun - 1.3.0-r1
 luci-mod-dashboard - <日期型版本>
 kmod-wireguard - <内核版本>        wireguard-tools - 1.0.20260223-r1
 luci-proto-wireguard - <日期型版本>  luci-app-wolmon - <版本>
+
+mosquitto-ssl / mosquitto-client-ssl / luci-app-mosquitto / luci-i18n-mosquitto-zh-cn
+adguardhome / luci-app-adguardhome / luci-i18n-adguardhome-zh-cn
+mosdns / luci-app-mosdns / luci-i18n-mosdns-zh-cn / v2ray-geoip / v2ray-geosite / geo2txt
+miniupnpd-nftables / luci-app-upnp / luci-i18n-upnp-zh-cn
 ```
 
 > **不要加 `kmod-tun`**：本树内核把 `CONFIG_TUN` 编成了 `=y`（内置），没有独立的
@@ -248,8 +272,7 @@ TTL 刷机教程与分区说明见上游 [`docs/README.md`](https://github.com/f
   `python3-distutils` 在 24.04 已移除，不再列出。
 - **首次**编译约 45–90 分钟；启用 ccache 后**第二次起** 15–25 分钟。`timeout-minutes: 355`。
 - 构建前会校验 PON 关键补丁是否在上游树里（见下节），缺失直接中止。
-- 第三方包按上游 `main` 分支每次构建时实时拉取，上游更新会自动跟进；要固定版本就把工作流里
-  `git clone --depth 1 --branch main` 换成具体 tag，或改用 `^<commit>` 写法。
+- 猫饭主题、WoL、AdGuard Home LuCI 每次构建时从各自 `main` 分支拉取；MosDNS 固定跟随 `sbwml/luci-app-mosdns` 的 `v5` 分支。工作流会记录两项 DNS LuCI 源码的 commit SHA。
 - 本仓库不保存任何账号密码，只用 GitHub 自带的 `GITHUB_TOKEN`，属于纯公开构建配置。
 
 ## PON 关键补丁校验
