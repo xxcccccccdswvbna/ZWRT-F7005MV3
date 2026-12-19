@@ -240,6 +240,7 @@ jobs:
 
           # 原生在线升级：把 Releases 检查源指向用户自己的固件仓库。
           # fwupdate 每日检查一次；只提示，不会自动刷写。
+          install -d ZWRT/files/etc/uci-defaults
           cat > ZWRT/files/etc/uci-defaults/98-fwupdate <<'EOF'
           #!/bin/sh
           uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
