@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: build-f7005mv3-pluscn-1.0-denylist-v2
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   DEVICE: zte_f7005mv3
