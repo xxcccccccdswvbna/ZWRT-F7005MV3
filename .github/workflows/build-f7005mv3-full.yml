@@ -1059,7 +1059,7 @@ jobs:
             gh release create "$TAG" out/* --repo "$REPO" \
               --title "ZWRT ${DEVICE_LABEL} ${VARIANT} ${TAG}" \
               --notes "$NOTES" \
-              --target "$GITHUB_SHA" \
+              --target "$GITHUB_SHA"
           fi
           echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
