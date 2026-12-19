@@ -243,6 +243,7 @@ jobs:
           cat > ZWRT/files/etc/uci-defaults/98-fwupdate <<'EOF'
           #!/bin/sh
           uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
+          uci -q set fwupdate.main.release_prefix='zwrt-F7005MV3-pluscn-1.0-'
           uci -q set fwupdate.main.auto_check='1'
           uci -q commit fwupdate
           exit 0
@@ -296,6 +297,38 @@ jobs:
             exit 1
           fi
           echo "✓ 上游已跟踪文件零改动（新增内容全部在未跟踪的 package/zthird/ 下）"
+
+      - name: Configure native updater for this firmware channel
+        working-directory: ZWRT
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("package/utils/fwupdate/files/fwupdate.uc")
+          s = p.read_text()
+          old_cfg = "\t\tapi_url: s.api_url,"
+          new_cfg = "\t\tapi_url: s.api_url,\n\t\trelease_prefix: s.release_prefix,"
+          old_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases/latest', cfg.repo);"
+          new_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases?per_page=100', cfg.repo);"
+          old_rel = "\tlet rel = err ? null : read_json(out);"
+          new_rel = """\tlet rel = err ? null : read_json(out);
+          if (!err && type(rel) == 'array') {
+          \tlet selected = null;
+          \tfor (let item in rel) {
+          \t\tif (cfg.release_prefix ? index(item.tag_name || '', cfg.release_prefix) == 0 : !selected) {
+          \t\t\tselected = item;
+          \t\t\tif (cfg.release_prefix) break;
+          \t\t}
+          \t}
+          \trel = selected;
+          }"""
+          for old, new, label in [(old_cfg,new_cfg,"config"),(old_url,new_url,"release URL"),(old_rel,new_rel,"release selection")]:
+              if old not in s:
+                  raise SystemExit("Cannot patch fwupdate: missing " + label)
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          print("fwupdate now filters releases by release_prefix")
+          PY
+          grep -n -E 'release_prefix|releases\?per_page' package/utils/fwupdate/files/fwupdate.uc
 
       - name: Verify PON critical patches present
         working-directory: ZWRT
