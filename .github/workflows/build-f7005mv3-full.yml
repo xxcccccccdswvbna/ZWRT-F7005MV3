@@ -553,7 +553,7 @@ jobs:
               CONFIG_PACKAGE_luci-app-upnp \
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
               CONFIG_CCACHE \
-              CONFIG_BPF_TOOLCHAIN_HOST \
+              CONFIG_BPF_TOOLCHAIN_HOST
             do
               if grep -qx "${sym}=y" .config; then
                 echo "OK   ${sym}"
