@@ -272,7 +272,7 @@ TTL 刷机教程与分区说明见上游 [`docs/README.md`](https://github.com/f
 - runner 用 `ubuntu-24.04`（对齐上游教程），依赖清单也按上游版本补齐了
   `cmake` / `ninja-build` / `squashfs-tools` / `python3-pyelftools` 等；
   `python3-distutils` 在 24.04 已移除，不再列出。
-- **首次**编译约 45–90 分钟；启用 ccache 后**第二次起** 15–25 分钟。`timeout-minutes: 355`。
+- **首次**编译耗时受 Go 核心包下载与编译影响，不能沿用基础 full 版的 45–90 分钟估算；`timeout-minutes: 355`。缓存命中情况以 Actions 日志为准。
 - 构建前会校验 PON 关键补丁是否在上游树里（见下节），缺失直接中止。
 - 猫饭主题、WoL、AdGuard Home LuCI 每次构建时从各自 `main` 分支拉取；MosDNS 固定跟随 `sbwml/luci-app-mosdns` 的 `v5` 分支。工作流会记录两项 DNS LuCI 源码的 commit SHA。
 - 本仓库不保存任何账号密码，只用 GitHub 自带的 `GITHUB_TOKEN`，属于纯公开构建配置。
