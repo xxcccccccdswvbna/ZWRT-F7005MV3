@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-f7005mv3-pluscn-1.0
+  group: build-f7005mv3-pluscn-1.0-denylist-v2
   cancel-in-progress: false
 
 env:
@@ -779,6 +779,12 @@ jobs:
           CUSTOM_TAG: ${{ inputs.tag }}
           REPO: ${{ github.repository }}
         run: |
+          # 防止较早排队的旧构建在新提交之后发布过期固件。
+          CURRENT_SHA=$(gh api "repos/${REPO}/commits/${GITHUB_REF_NAME}" --jq '.sha')
+          if [ "$CURRENT_SHA" != "$GITHUB_SHA" ]; then
+            echo "::warning::分支已有更新提交，当前旧构建不发布 Release"
+            exit 0
+          fi
           TAG="$CUSTOM_TAG"
           if [ -z "$TAG" ]; then
             TAG="zwrt-${DEVICE_LABEL}-${VARIANT}-$(date -u +%Y%m%d)-${UPSTREAM_SHA}"
