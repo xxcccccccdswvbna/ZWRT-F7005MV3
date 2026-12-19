@@ -765,7 +765,6 @@ jobs:
             echo "- 上游: \`${UPSTREAM}@${UPSTREAM_SHA}\`"
             echo "- 设备: \`${DEVICE}\`"
             echo "- 主题: \`luci-theme-maofan@${MAOFAN_SHA:-unknown}\`"
-            echo "- 上游: `${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}`"
             echo "- MQTT: Mosquitto + LuCI 中文页"
             echo "- DNS: AdGuard Home + MosDNS v5（默认不接管 DNS）"
             echo "- UPnP: miniupnpd nftables（默认关闭）"
