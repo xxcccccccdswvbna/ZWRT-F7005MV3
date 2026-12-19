@@ -505,7 +505,6 @@ jobs:
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
               CONFIG_CCACHE \
               CONFIG_BPF_TOOLCHAIN_HOST \
-              CONFIG_KERNEL_DEBUG_INFO \
             do
               if grep -qx "${sym}=y" .config; then
                 echo "OK   ${sym}"
@@ -529,6 +528,9 @@ jobs:
             echo "==> 第一轮有符号被 Kconfig 丢弃，追加后重跑一次 defconfig"
             cat >> .config <<EOF
           CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          CONFIG_BPF_TOOLCHAIN_HOST=y
           # 猫饭面板：保留主题、首页仪表盘与原生后端
           CONFIG_PACKAGE_luci-theme-maofan=y
           CONFIG_PACKAGE_luci-app-maofan=y
@@ -763,7 +765,10 @@ jobs:
             echo "- 上游: \`${UPSTREAM}@${UPSTREAM_SHA}\`"
             echo "- 设备: \`${DEVICE}\`"
             echo "- 主题: \`luci-theme-maofan@${MAOFAN_SHA:-unknown}\`"
-            echo "- VPN: \`kmod-wireguard\` + \`wireguard-tools\` + \`luci-proto-wireguard\`"
+            echo "- 上游: `${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}`"
+            echo "- MQTT: Mosquitto + LuCI 中文页"
+            echo "- DNS: AdGuard Home + MosDNS v5（默认不接管 DNS）"
+            echo "- UPnP: miniupnpd nftables（默认关闭）"
             echo "- 结果: ${{ job.status }}"
             echo "- 产物数: ${IMAGE_COUNT:-0}"
             echo "- Release: ${RELEASE_TAG:-（未发布）}"
