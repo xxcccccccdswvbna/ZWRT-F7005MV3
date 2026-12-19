@@ -1,6 +1,6 @@
 name: Build ZWRT F7005MV3 PlusCN 1.0
 
-# PlusCN 1.0：基于 full 上游功能，追加中文 DNS / MQTT / UPnP 组件。
+# PlusCN 1.0：保留 ZWRT 设备底层适配与猫饭面板，只增加用户指定的 DNS / MQTT / UPnP。
 # 只在 pluscn-1.0 分支维护；不改动 full 分支。
 # 上游源码始终跟随 fxfall/ZWRT 的 next 分支，构建日志记录实际 SHA。
 
@@ -193,13 +193,13 @@ jobs:
           git clone --depth 1 --branch "$UPSTREAM_REF" "https://github.com/$UPSTREAM.git" ZWRT
           cd ZWRT
           echo "UPSTREAM_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "UPSTREAM_FULL_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git log -1 --format='%h %ad %s' --date=iso
 
       - name: Fetch third-party packages
         run: |
           # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
           git clone --depth 1 --branch main https://github.com/huladabang/luci-theme-maofan.git src-maofan
-          git clone --depth 1 --branch main https://github.com/my1639963/luci-app-wolmon.git src-wolmon
           git clone --depth 1 --branch main https://github.com/MinimaxFlora/luci-app-adguardhome.git src-adguardhome
           git clone --depth 1 --branch v5 https://github.com/sbwml/luci-app-mosdns.git src-mosdns
 
@@ -214,10 +214,6 @@ jobs:
             cp -a "src-maofan/packages/$p" "ZWRT/package/zthird/$p"
           done
 
-          # luci-app-wolmon：包在 src/luci-app-wolmon 子目录（不是仓库根）
-          cp -a src-wolmon/src/luci-app-wolmon ZWRT/package/zthird/luci-app-wolmon
-          rm -rf ZWRT/package/zthird/luci-app-wolmon/.git \
-                 ZWRT/package/zthird/luci-app-wolmon/.github
 
           # AdGuard Home LuCI：带 zh_Hans 翻译；核心由 packages feed 的 adguardhome 提供。
           cp -a src-adguardhome ZWRT/package/zthird/luci-app-adguardhome
@@ -229,6 +225,9 @@ jobs:
                  ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          # 上游 LuCI 包 postinst 会 enable 服务；PlusCN 镜像默认不注册开机启动。
+          sed -i '/AdGuardHome.*enable/d' ZWRT/package/zthird/luci-app-adguardhome/Makefile
+          ! grep -q 'AdGuardHome.*enable' ZWRT/package/zthird/luci-app-adguardhome/Makefile
 
           # MosDNS v5：核心、LuCI、geo2txt 一起加入；v2ray-geoip/geosite 继续使用当前 pinned packages feed。
           for p in mosdns luci-app-mosdns geo2txt; do
@@ -256,20 +255,14 @@ jobs:
           # 注意本步在 feeds update 之前，这里只改文本；真正解析发生在编译阶段，
           # 那时 feeds/luci 已由下一步 "Update and install feeds" 拉取就位。
           sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' \
-                 ZWRT/package/zthird/luci-app-wolmon/Makefile
-          grep -n 'luci.mk' ZWRT/package/zthird/luci-app-wolmon/Makefile
           # 兜底：改写必须真的生效，否则编译时才报错会浪费一小时
           grep -q 'include \$(TOPDIR)/feeds/luci/luci.mk' \
-                 ZWRT/package/zthird/luci-app-wolmon/Makefile \
-            || { echo "::error::luci-app-wolmon 的 luci.mk 路径改写失败"; exit 1; }
 
           # 菜单中文名覆盖：LuCI 的 build_pagetree 按文件名排序加载 menu.d，
           # 后加载的同名 key 覆盖先加载的，所以用 zzz- 前缀即可改名。
-          # 挂到 wolmon 包的 root/ 下，随该包装卸，不碰上游源码也不碰 feed。
           # 目标：性能调节 / 灯效配置 / WoL / 光口 / IPTV / 智能流控
           # 注意本 step 的 cwd 是仓库根（未设 working-directory），不是 ZWRT/。
           MENU_SRC="$GITHUB_WORKSPACE/files/menu.d/zzz-luci-menu-titles.json"
-          MENU_DST="ZWRT/package/zthird/luci-app-wolmon/root/usr/share/luci/menu.d"
           test -f "$MENU_SRC" || { echo "::error::找不到 $MENU_SRC"; exit 1; }
           install -d "$MENU_DST"
           cp -v "$MENU_SRC" "$MENU_DST/"
@@ -280,7 +273,6 @@ jobs:
 
           {
             echo "MAOFAN_SHA=$(git -C src-maofan rev-parse --short=7 HEAD)"
-            echo "WOLMON_SHA=$(git -C src-wolmon rev-parse --short=7 HEAD)"
             echo "ADGUARDHOME_SHA=$(git -C src-adguardhome rev-parse --short=7 HEAD)"
             echo "MOSDNS_SHA=$(git -C src-mosdns rev-parse --short=7 HEAD)"
           } >> "$GITHUB_ENV"
@@ -450,73 +442,17 @@ jobs:
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_LUCI_LANG_zh_Hans=y
 
-          # DEVEL 用来让 BPF_TOOLCHAIN 这个 choice 的 prompt 显形，否则会被强制回默认
-          # 的「源码编译 LLVM」（USE_LLVM_BUILD），多花一小时且吃磁盘
+          # 仅保留 ccache 所需的 DEVEL；不启用代理 / BPF 透明代理专用组件
           CONFIG_DEVEL=y
-          CONFIG_BPF_TOOLCHAIN_HOST=y
-          # ccache 编译缓存。注意 CONFIG_CCACHE 挂在 if DEVEL 下，必须与
-          # CONFIG_DEVEL=y 同时存在，否则 make defconfig 会把它静默清掉。
           CONFIG_CCACHE=y
 
-          # dae 的 eBPF 程序需要内核 BTF。
-          # 上游 target/linux/generic/config-7.3 里是 `# CONFIG_DEBUG_INFO is not set`，
-          # zte target 没有独立 config（完全继承 generic），所以必须在这里覆盖打开。
-          #
-          # 以 OpenWrt 自己的 Kconfig 为准（config/Config-kernel.in）：
-          #   config KERNEL_DEBUG_INFO_BTF
-          #       depends on KERNEL_DEBUG_INFO && !KERNEL_DEBUG_INFO_REDUCED
-          #       select DWARVES
-          # 只需这三件事，**不要**写 KERNEL_DEBUG_INFO_DWARF4 / KERNEL_BPF_SYSCALL ——
-          # OpenWrt 没有声明这两个符号，写了会被 Kconfig 丢弃并导致符号校验失败
-          # （内核层面的 BPF_SYSCALL、DWARF 版本选择由内核自己的 Kconfig 处理）。
-          #
-          # 特别注意 REDUCED 的默认值：
-          #   config KERNEL_DEBUG_INFO_REDUCED
-          #       default y if !(TARGET_armsr || ... || TARGET_x86_64) || !BUILDBOT
-          # zte_zx279133 不在该白名单里，所以它默认是 y，会直接破坏 BTF 依赖，
-          # 必须显式关掉。
-          CONFIG_KERNEL_DEBUG_INFO=y
-          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
-          # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
-          CONFIG_KERNEL_BPF_EVENTS=y
-
-          # 上游内置的 6 个插件（ZTE IPTV / prism / flowproxy / dae / mcfast / lumen）
-          CONFIG_PACKAGE_luci-app-zte-iptv=y
-          CONFIG_PACKAGE_zte-iptv-omcproxy=y
-          CONFIG_PACKAGE_zte-iptv-msd=y
-          CONFIG_PACKAGE_luci-app-prism=y
-          CONFIG_PACKAGE_luci-app-flowproxy=y
-          CONFIG_PACKAGE_dae=y
-          CONFIG_PACKAGE_mcfast=y
-          CONFIG_PACKAGE_luci-app-lumen=y
-
-          # 本仓库追加：猫饭面板四件套 + 首页兜底
+          # 猫饭面板：保留主题、首页仪表盘与原生后端
           CONFIG_PACKAGE_luci-theme-maofan=y
-          # 猫饭面板：app 注册 admin/dashboard（zzz 前缀，晚于 luci-mod-dashboard 加载，胜出），
-          # maofan-data 是它的硬依赖，maofan-stun 提供 C 版 NAT 探测
           CONFIG_PACKAGE_luci-app-maofan=y
           CONFIG_PACKAGE_maofan-data=y
           CONFIG_PACKAGE_maofan-stun=y
-          # stun.uc 的 ucode 兜底路径 require('socket')
           CONFIG_PACKAGE_ucode-mod-socket=y
-          # 兜底：若猫饭的 menu.d 加载失败，仍由官方模块注册首页节点
           CONFIG_PACKAGE_luci-mod-dashboard=y
-
-          # WireGuard：内核模块 + 用户态 wg + LuCI 配置界面
-          # kmod-wireguard 由内核 CONFIG_WIREGUARD 生成；wireguard-tools 的
-          # DEPENDS 里写死了 +kmod-wireguard，所以选中它会自动带上内核模块。
-          # 注意：不要选 kmod-tun —— 本树内核已内置 CONFIG_TUN（=y 而非 =m），
-          # 没有独立的 kmod-tun 包，写进来只会被 Kconfig 丢弃并导致校验失败。
-          # WireGuard 自身也不需要 TUN 设备。
-          CONFIG_PACKAGE_kmod-wireguard=y
-          CONFIG_PACKAGE_wireguard-tools=y
-          CONFIG_PACKAGE_luci-proto-wireguard=y
-
-          # 局域网唤醒（WoL）监控面板，来自 my1639963/luci-app-wolmon
-          # 其 rpcd 后端用 ucode 写，探测设备状态复用上面的 ucode-mod-socket
-          CONFIG_PACKAGE_luci-app-wolmon=y
-
           # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
           CONFIG_PACKAGE_mosquitto-ssl=y
           CONFIG_PACKAGE_mosquitto-client-ssl=y
@@ -541,63 +477,6 @@ jobs:
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
 
-          # 命令行 WOL 工具，来自 packages feed 的 net/etherwake
-          # luci-app-wolmon 只负责监控与界面，实际发包用 etherwake。
-          # 若哪天上游把这个包移走，编译会报 "unknown package"，
-          # 届时检查 feeds 里是否还有 net/etherwake。
-          CONFIG_PACKAGE_etherwake=y
-
-          # ------------------------------------------------------------------
-          # 4G/5G 模块（USB 上网卡）支持 —— 目标：EC20 插本机 USB 口做 WAN 冗余
-          #
-          # 硬件前提（已在本机实测确认）：
-          #   SoC ZX279133 的 DT 里有 usb@15008000(USB2) 与 usb3@15010000(USB3)，
-          #   status=okay，xHCI 已绑定，注册出 usb1..usb4 四条总线。
-          #   但 DT 的 port@1 里**没有 vbus-supply**，且当前固件缺全部 USB 功能驱动
-          #   （只有 usbcore/usb-storage/usb-common/usb-otg-fsm）。
-          #
-          # 包名均已逐个核对上游源码，不存在猜测：
-          #   usb.mk (package/kernel/linux/modules/usb.mk) → kmod-usb-* 系列
-          #   ZWRT 主树 package/network/utils/{uqmi,comgt,umbim}
-          #   packages feed utils/usbutils
-          #   luci 仓库 protocols/{luci-proto-qmi,luci-proto-3g}
-          # ------------------------------------------------------------------
-
-          # USB 主机控制器
-          CONFIG_PACKAGE_kmod-usb-core=y
-          CONFIG_PACKAGE_kmod-usb-xhci-hcd=y
-          CONFIG_PACKAGE_kmod-usb2=y
-          CONFIG_PACKAGE_kmod-usb3=y
-
-          # USB 串口：EC20 的 AT/诊断口（ttyUSB0..3）
-          # option 驱动是 4G 模块识别的关键，缺它 /dev/ttyUSB* 根本不会出现
-          CONFIG_PACKAGE_kmod-usb-serial=y
-          CONFIG_PACKAGE_kmod-usb-serial-option=y
-          CONFIG_PACKAGE_kmod-usb-serial-wwan=y
-
-          # USB 网卡：数据通道
-          # qmi-wwan 出 /dev/cdc-wdm0（首选）
-          # cdc-ether 出 usb0（ECM 模式备用）
-          # rndis 出 usb0（兼容性最差，但部分模块只支持这个）
-          CONFIG_PACKAGE_kmod-usb-net=y
-          CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
-          CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
-          CONFIG_PACKAGE_kmod-usb-net-rndis=y
-
-          # U 盘支持（顺便验证 USB 通路是否真的能工作）
-          CONFIG_PACKAGE_kmod-usb-storage=y
-
-          # 拨号与管理
-          CONFIG_PACKAGE_uqmi=y
-          CONFIG_PACKAGE_comgt=y
-          CONFIG_PACKAGE_umbim=y
-
-          # LuCI 界面
-          CONFIG_PACKAGE_luci-proto-qmi=y
-          CONFIG_PACKAGE_luci-proto-3g=y
-
-          # 排查工具：lsusb
-          CONFIG_PACKAGE_usbutils=y
           EOF
 
           check() {
@@ -609,24 +488,12 @@ jobs:
               CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE} \
               CONFIG_TARGET_ROOTFS_INITRAMFS \
               CONFIG_LUCI_LANG_zh_Hans \
-              CONFIG_PACKAGE_luci-app-zte-iptv \
-              CONFIG_PACKAGE_zte-iptv-omcproxy \
-              CONFIG_PACKAGE_zte-iptv-msd \
-              CONFIG_PACKAGE_luci-app-prism \
-              CONFIG_PACKAGE_luci-app-flowproxy \
-              CONFIG_PACKAGE_dae \
-              CONFIG_PACKAGE_mcfast \
-              CONFIG_PACKAGE_luci-app-lumen \
               CONFIG_PACKAGE_luci-theme-maofan \
               CONFIG_PACKAGE_luci-app-maofan \
               CONFIG_PACKAGE_maofan-data \
               CONFIG_PACKAGE_maofan-stun \
               CONFIG_PACKAGE_ucode-mod-socket \
               CONFIG_PACKAGE_luci-mod-dashboard \
-              CONFIG_PACKAGE_kmod-wireguard \
-              CONFIG_PACKAGE_wireguard-tools \
-              CONFIG_PACKAGE_luci-proto-wireguard \
-              CONFIG_PACKAGE_luci-app-wolmon \
               CONFIG_PACKAGE_mosquitto-ssl \
               CONFIG_PACKAGE_mosquitto-client-ssl \
               CONFIG_PACKAGE_luci-app-mosquitto \
@@ -643,7 +510,6 @@ jobs:
               CONFIG_PACKAGE_miniupnpd-nftables \
               CONFIG_PACKAGE_luci-app-upnp \
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
-              CONFIG_PACKAGE_etherwake \
               CONFIG_PACKAGE_kmod-usb-core \
               CONFIG_PACKAGE_kmod-usb-xhci-hcd \
               CONFIG_PACKAGE_kmod-usb2 \
@@ -699,25 +565,13 @@ jobs:
             echo "==> 第一轮有符号被 Kconfig 丢弃，追加后重跑一次 defconfig"
             cat >> .config <<EOF
           CONFIG_LUCI_LANG_zh_Hans=y
-          CONFIG_PACKAGE_luci-app-zte-iptv=y
-          CONFIG_PACKAGE_zte-iptv-omcproxy=y
-          CONFIG_PACKAGE_zte-iptv-msd=y
-          CONFIG_PACKAGE_luci-app-prism=y
-          CONFIG_PACKAGE_luci-app-flowproxy=y
-          CONFIG_PACKAGE_dae=y
-          CONFIG_PACKAGE_mcfast=y
-          CONFIG_PACKAGE_luci-app-lumen=y
+          # 猫饭面板：保留主题、首页仪表盘与原生后端
           CONFIG_PACKAGE_luci-theme-maofan=y
           CONFIG_PACKAGE_luci-app-maofan=y
           CONFIG_PACKAGE_maofan-data=y
           CONFIG_PACKAGE_maofan-stun=y
           CONFIG_PACKAGE_ucode-mod-socket=y
           CONFIG_PACKAGE_luci-mod-dashboard=y
-          CONFIG_PACKAGE_kmod-wireguard=y
-          CONFIG_PACKAGE_wireguard-tools=y
-          CONFIG_PACKAGE_luci-proto-wireguard=y
-          CONFIG_PACKAGE_luci-app-wolmon=y
-
           # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
           CONFIG_PACKAGE_mosquitto-ssl=y
           CONFIG_PACKAGE_mosquitto-client-ssl=y
@@ -735,28 +589,6 @@ jobs:
           CONFIG_PACKAGE_miniupnpd-nftables=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
-          CONFIG_PACKAGE_etherwake=y
-          CONFIG_PACKAGE_kmod-usb-core=y
-          CONFIG_PACKAGE_kmod-usb-xhci-hcd=y
-          CONFIG_PACKAGE_kmod-usb2=y
-          CONFIG_PACKAGE_kmod-usb3=y
-          CONFIG_PACKAGE_kmod-usb-serial=y
-          CONFIG_PACKAGE_kmod-usb-serial-option=y
-          CONFIG_PACKAGE_kmod-usb-serial-wwan=y
-          CONFIG_PACKAGE_kmod-usb-net=y
-          CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
-          CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
-          CONFIG_PACKAGE_kmod-usb-net-rndis=y
-          CONFIG_PACKAGE_kmod-usb-storage=y
-          CONFIG_PACKAGE_uqmi=y
-          CONFIG_PACKAGE_comgt=y
-          CONFIG_PACKAGE_umbim=y
-          CONFIG_PACKAGE_luci-proto-qmi=y
-          CONFIG_PACKAGE_luci-proto-3g=y
-          CONFIG_PACKAGE_usbutils=y
-          CONFIG_BPF_TOOLCHAIN_HOST=y
-          CONFIG_KERNEL_DEBUG_INFO=y
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
           EOF
             make defconfig 2>&1 | tee -a defconfig.log
             if ! check; then
@@ -833,117 +665,15 @@ jobs:
             exit 1
           fi
 
-      - name: Verify kernel BTF and image packages
+      - name: Verify image packages
         working-directory: ZWRT
         run: |
-          # 定位**目标内核**的 .config。build_dir 下有多个形如 linux-*/.config 的干扰项：
-          #   toolchain-aarch64_..._musl/linux-7.3.9/.config              工具链 headers
-          #   target-<arch>_musl/linux-zte_zx279133/bpf-headers/linux-6.12.118/.config
-          #                                                              BPF headers（内核 6.12！）
-          #   target-<arch>_musl/linux-zte_zx279133/linux-7.3.9/.config    <- 这个才是目标内核
-          # 之前用 grep '/build_dir/...' 匹配，但 find 输出是相对路径 build_dir/...，
-          # 前导斜杠导致永不命中，兜底逻辑又取「最深路径」，结果选到了 bpf-headers。
-          echo "=== 所有 linux .config 候选（含层级）==="
-          find build_dir -name '.config' -path '*linux*' 2>/dev/null | while read -r f; do
-            printf '  depth=%-2s %s\n' "$(printf '%s' "$f" | tr -cd '/' | wc -c)" "$f"
-          done | sort -t= -k2 -n || true
-
-          # 目标内核固定在第 3 层（相对 build_dir）：
-          #   depth=2  toolchain-*/linux-<ver>/.config                    工具链 headers
-          #   depth=3  target-*/linux-<board>_<sub>/linux-<ver>/.config   <- 目标内核
-          #   depth=4  target-*/linux-<board>_<sub>/bpf-headers/...       BPF headers
-          # 用层级精确锁定，再排除干扰项兜底。
-          kcfg=$(find build_dir -maxdepth 3 -mindepth 3 -name '.config' -path '*linux*' 2>/dev/null \
-                 | grep -vE '/(toolchain-|bpf-headers)' \
-                 | head -1)
-          if [ -z "$kcfg" ]; then
-            # 兜底：层级因上游改动而变时，退化为「排除干扰项后最深的一条」
-            kcfg=$(find build_dir -name '.config' -path '*linux*' 2>/dev/null \
-                   | grep -vE '/(toolchain-|bpf-headers)' \
-                   | awk '{print length, $0}' | sort -rn | cut -d' ' -f2- | head -1)
-            [ -n "$kcfg" ] && echo "（层级兜底命中）"
-          fi
-          echo "kernel config: ${kcfg:-（未找到）}"
-
-          if [ -z "$kcfg" ]; then
-            echo "::error::没找到目标内核的 .config，无法校验 BTF"
-            echo "请检查上面的候选清单，若目标内核路径层级与预期不同，需调整 -maxdepth/-mindepth。"
-            exit 1
-          fi
-
-          echo "--- BTF 相关符号 ---"
-          grep -E '^CONFIG_(DEBUG_INFO|DEBUG_INFO_BTF|DEBUG_INFO_REDUCED|DEBUG_INFO_DWARF|BPF_EVENTS)' "$kcfg" || true
-
-          if grep -qx 'CONFIG_DEBUG_INFO_BTF=y' "$kcfg"; then
-            echo "OK   内核已启用 BTF（dae 可用）"
-            # 顺手确认 vmlinux 真的带 .BTF 段（配置对但没生成的情况也存在）
-            vml=$(find build_dir -maxdepth 6 -name 'vmlinux' -newer "$kcfg" 2>/dev/null | head -1)
-            if [ -z "$vml" ]; then
-              vml=$(find build_dir -maxdepth 6 -path '*linux*/vmlinux' 2>/dev/null | head -1)
-            fi
-            if [ -n "$vml" ] && command -v readelf >/dev/null 2>&1; then
-              if readelf -S "$vml" 2>/dev/null | grep -q '\.BTF'; then
-                echo "OK   $vml 含 .BTF 段"
-              else
-                echo "::warning::$vml 未见 .BTF 段，BTF 可能未真正生成"
-              fi
-            fi
-          else
-            echo "::error::内核 BTF 未生效（$kcfg），dae 的 eBPF 功能不可用"
-            echo "--- 诊断 1：目标内核 config 里的 DEBUG_INFO 链路 ---"
-            grep -E '^CONFIG_(DEBUG_INFO|DEBUG_INFO_BTF|DEBUG_INFO_REDUCED|DEBUG_INFO_SPLIT|DEBUG_INFO_DWARF|DEBUG_INFO_NONE|BPF_SYSCALL|DEBUG_INFO_COMPRESSED)' "$kcfg" || true
-
-            echo "--- 诊断 2：逐条核对 BTF 的依赖 ---"
-            # 分两层看：
-            #   OpenWrt 层 (config/Config-kernel.in)：
-            #     depends on KERNEL_DEBUG_INFO && !KERNEL_DEBUG_INFO_REDUCED
-            #   内核层 (lib/Kconfig.debug)：
-            #     !DEBUG_INFO_SPLIT && !DEBUG_INFO_REDUCED
-            #     BPF_SYSCALL / PAHOLE_VERSION>=116 / DWARF4 或 pahole>=121
-            chk_ok()  { grep -qx "$1=y" "$kcfg" && echo "  OK   $1=y" || { echo "  FAIL $1 不是 y"; return 1; }; }
-            chk_off() { grep -qx "$1=y" "$kcfg" && { echo "  FAIL $1=y（必须关闭，会阻止 BTF）"; return 1; } || echo "  OK   $1 已关闭"; }
-
-            DFAIL=0
-            chk_ok  CONFIG_DEBUG_INFO          || DFAIL=1
-            chk_off CONFIG_DEBUG_INFO_REDUCED  || DFAIL=1
-            chk_off CONFIG_DEBUG_INFO_SPLIT    || DFAIL=1
-            # BPF_SYSCALL 是内核侧依赖；若为 n 则 BTF 必然被丢弃
-            if grep -qx 'CONFIG_BPF_SYSCALL=y' "$kcfg"; then
-              echo "  OK   CONFIG_BPF_SYSCALL=y"
-            else
-              echo "  FAIL CONFIG_BPF_SYSCALL 不是 y（内核侧 BTF 依赖）"
-              DFAIL=1
-            fi
-            # DWARF 版本：DWARF4 直接可用；TOOLCHAIN_DEFAULT 需要 pahole>=121
-            if grep -qx 'CONFIG_DEBUG_INFO_DWARF4=y' "$kcfg"; then
-              echo "  OK   CONFIG_DEBUG_INFO_DWARF4=y"
-            elif grep -qx 'CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y' "$kcfg"; then
-              echo "  WARN 用的是 TOOLCHAIN_DEFAULT：若 pahole < 121 则 BTF 无法生成"
-            else
-              echo "  WARN 未见 DWARF4 / TOOLCHAIN_DEFAULT，请查看上面的完整 DEBUG_INFO 列表"
-            fi
-
-            echo "--- 诊断 3：宿主 pahole 版本（需 >= 116，TOOLCHAIN_DEFAULT 需 >= 121）---"
-            pahole --version 2>/dev/null || echo "  pahole 未安装（KERNEL_DEBUG_INFO_BTF 会 select DWARVES 自动带上）"
-
-            echo "--- 诊断 4：上游默认对照 ---"
-            echo "  target/linux/generic/config-7.3: # CONFIG_DEBUG_INFO is not set"
-            echo "  zte target 无独立 config，完全继承 generic；靠 .config 的 CONFIG_KERNEL_* 覆盖。"
-            echo "  OpenWrt 侧 KERNEL_DEBUG_INFO_BTF 只依赖 KERNEL_DEBUG_INFO 与 !KERNEL_DEBUG_INFO_REDUCED。"
-            [ "$DFAIL" -eq 0 ] && echo "  （以上依赖均满足，但 BTF 仍未生效，需检查 pahole 版本或内核构建日志）"
-            exit 1
-          fi
-
           man=$(find bin/targets -name '*.manifest' | head -1)
           echo "manifest: $man"
           test -f "$man" || { echo "::error::没找到 manifest"; exit 1; }
           for p in \
-            luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd \
-            luci-app-prism luci-app-flowproxy dae mcfast luci-app-lumen \
-            luci-theme-maofan luci-app-maofan \
-            maofan-data maofan-stun luci-mod-dashboard \
-            kmod-wireguard wireguard-tools luci-proto-wireguard \
-            luci-app-wolmon mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
+            luci-theme-maofan luci-app-maofan maofan-data maofan-stun luci-mod-dashboard \
+            mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
             mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
             miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn
@@ -955,13 +685,6 @@ jobs:
               exit 1
             fi
           done
-
-          # WireGuard 内核模块必须真的编进内核，否则 wg 无法建接口
-          if [ -n "$kcfg" ] && grep -qx 'CONFIG_WIREGUARD=y' "$kcfg"; then
-            echo "OK   内核启用 CONFIG_WIREGUARD（kmod-wireguard 可用）"
-          else
-            echo "::warning::内核 config 中未见 CONFIG_WIREGUARD=y，请检查 kmod-wireguard 是否落入镜像"
-          fi
 
       - name: Collect images
         working-directory: ZWRT
@@ -1009,47 +732,33 @@ jobs:
 
           ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
           NOTES=$(cat <<EOF
-          **${DEVICE_LABEL} PlusCN 1.0（上游功能 + 猫饭主题面板 + WireGuard/WoL + MQTT + AdGuard Home + MosDNS v5 + UPnP）** 固件。
+          **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 MQTT、AdGuard Home、MosDNS v5 与 UPnP。
 
           | 项目 | 内容 |
           |---|---|
-          | 固件上游 | [\`${UPSTREAM}\`](https://github.com/${UPSTREAM}) \`${UPSTREAM_SHA}\`（未改动源码） |
-          | 设备 | \`${DEVICE}\`（ZTE ZXHN F7005MV3） |
+          | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) `${UPSTREAM_FULL_SHA}` |
+          | 设备 | `${DEVICE}`（ZTE ZXHN F7005MV3） |
           | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
 
-          ### 上游内置插件
+          ### 保留内容
+          - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
+          - 猫饭主题与首页面板（`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`）。
 
-          - \`luci-app-zte-iptv\` + \`zte-iptv-omcproxy\` + \`zte-iptv-msd\` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）
-          - \`luci-app-prism\` — 轻量透明代理路由 + NPU TUN 直通
-          - \`luci-app-flowproxy\` — FlowProxy 流量分流
-          - \`dae\` — eBPF 透明代理（已启用内核 BTF）
-          - \`mcfast\` — 组播入口 eBPF 快转
-          - \`luci-app-lumen\` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）
+          ### PlusCN 增加
+          - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
+          - AdGuard Home 核心与中文 LuCI 管理页；默认不启用、不接管 dnsmasq、不抢占 53 端口。
+          - MosDNS v5、GeoIP / Geosite 数据与中文 LuCI 管理页；默认关闭服务及 DNS 重定向。
+          - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
 
-          ### 本仓库追加
-
-          - \`luci-theme-maofan\` — [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan) \`${MAOFAN_SHA}\`
-          - \`luci-app-maofan\` + \`maofan-data\` + \`maofan-stun\` — 同上仓库的猫饭面板（首页仪表盘 / ucode 后端 / NAT 探测）
-          - \`luci-mod-dashboard\` — 上游 luci feed，首页节点兜底
-          - \`kmod-wireguard\` + \`wireguard-tools\` + \`luci-proto-wireguard\` — WireGuard VPN（内核模块 + \`wg\` 用户态 + LuCI 配置页）
-          - \`luci-app-wolmon\` — [my1639963/luci-app-wolmon](https://github.com/my1639963/luci-app-wolmon) \`${WOLMON_SHA}\`，局域网唤醒监控（ARP 发现 + ping 实时状态）
-
-          - mosquitto-ssl + luci-app-mosquitto — MQTT Broker、客户端工具与中文管理页
-          - adguardhome + luci-app-adguardhome — AdGuard Home 核心、中文管理页（默认关闭 DNS 接管，UI 源码 ${ADGUARDHOME_SHA}）
-          - mosdns + luci-app-mosdns — MosDNS v5、GeoIP/Geosite 与中文管理页（默认关闭 DNS 重定向，UI 源码 ${MOSDNS_SHA}）
-          - miniupnpd-nftables + luci-app-upnp — nftables UPnP（默认关闭）
-
-          登录后首页即猫饭仪表盘；主题可在 **系统 → 语言和界面 → 主题** 里切换。
-          WireGuard 在 **网络 → 接口 → 添加新接口 → 协议选 WireGuard VPN**；WoL 在 **网络 → WoL 监控**。
+          不打包 Prism / FlowProxy / dae / ShellCrash 替代组件、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 请继续独立安装和管理。
 
           ### 产物
-
           ${ASSETS}
 
-          \`*sysupgrade.bin\` 用于网页升级，\`*initramfs.itb\` 用于 TTL/TFTP 内存引导救砖。
+          `*sysupgrade.bin` 用于网页升级，`*initramfs.itb` 用于 TTL/TFTP 内存引导。
           刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
-          > 注：构建时会探测上游 feeds 的 luci feed pin，仅当该 commit 已在远端消失时才回退到分支 HEAD；仅调整构建配置，源码零改动。
           EOF
+          )
           )
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
@@ -1063,25 +772,24 @@ jobs:
           fi
           echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Keep newest 3 releases per version
+      - name: Keep newest 3 PlusCN releases
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
-          # 每个版本（plain / plus / full / pluscn-1.0）只保留最新 3 份 Release，更早的连同 tag 一并删除
-          for v in "" "-plus" "-full" "-pluscn-1.0"; do
-            gh api --paginate "repos/${REPO}/releases?per_page=100" \
-              --jq '.[].tag_name' \
-              | grep -E "^zwrt-${DEVICE_LABEL}${v}-" \
-              | sort \
-              | head -n -3 \
-              | while read -r tag; do
-                  echo "删除旧 Release: $tag"
-                  gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes
-                done
-          done
-          echo "清理完成：每个版本保留最新 3 份"
+          # 仅清理 PlusCN 自己的 tag，绝不触碰 full / plus / plain 版本。
+          prefix="zwrt-${DEVICE_LABEL}-${VARIANT}-"
+          gh api --paginate "repos/${REPO}/releases?per_page=100" \
+            --jq '.[].tag_name' \
+            | grep -F "${prefix}" \
+            | sort \
+            | head -n -3 \
+            | while read -r tag; do
+                echo "删除旧 PlusCN Release: $tag"
+                gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes
+              done
+          echo "PlusCN 清理完成：仅保留最新 3 份"
 
       - name: Summary
         if: always()
@@ -1091,10 +799,8 @@ jobs:
             echo ""
             echo "- 上游: \`${UPSTREAM}@${UPSTREAM_SHA}\`"
             echo "- 设备: \`${DEVICE}\`"
-            echo "- 面板: \`luci-app-maofan\` + \`maofan-data\` + \`maofan-stun\` + 上游 6 插件"
             echo "- 主题: \`luci-theme-maofan@${MAOFAN_SHA:-unknown}\`"
             echo "- VPN: \`kmod-wireguard\` + \`wireguard-tools\` + \`luci-proto-wireguard\`"
-            echo "- WoL: \`luci-app-wolmon@${WOLMON_SHA:-unknown}\`"
             echo "- 结果: ${{ job.status }}"
             echo "- 产物数: ${IMAGE_COUNT:-0}"
             echo "- Release: ${RELEASE_TAG:-（未发布）}"
