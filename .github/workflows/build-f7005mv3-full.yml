@@ -419,6 +419,29 @@ jobs:
           rm -rf feeds/packages/net/mosdns
           ./scripts/feeds install -a
 
+          # Mosquitto 2.0.23 在上游源包静默重发布后更换了文件名/哈希；
+          # 同步 immortalwrt/packages 当前已修正的源包定义，避免旧 feed pin 校验失败。
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("feeds/packages/net/mosquitto/Makefile")
+          s = p.read_text()
+          old = """PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
+          PKG_SOURCE_URL:=https://mosquitto.org/files/source/
+          PKG_HASH:=47d66fc98d9f8714bdc700dfe690dbe80c9fbe93c00a21b04dc61d00e1667b34"""
+          new = """PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-rebuild1.tar.gz
+          PKG_SOURCE_URL_FILE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
+          PKG_SOURCE_URL:=https://mosquitto.org/files/source/
+          PKG_HASH:=dc815cbd9f27db2fa7fcb06390f7ec1d65b5300827f4c1c7402e62ce9cfd5660"""
+          if old not in s:
+              if new in s:
+                  print("Mosquitto source definition already current")
+              else:
+                  raise SystemExit("Unexpected Mosquitto Makefile; refusing blind edit")
+          else:
+              p.write_text(s.replace(old, new, 1))
+              print("Mosquitto source definition updated to verified rebuild1 digest")
+          PY
+
       - name: Restore ccache & dl cache
         uses: actions/cache@v4
         with:
@@ -797,13 +820,13 @@ jobs:
 
           | 项目 | 内容 |
           |---|---|
-          | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) `${UPSTREAM_FULL_SHA}` |
-          | 设备 | `${DEVICE}`（ZTE ZXHN F7005MV3） |
+          | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) \`${UPSTREAM_FULL_SHA}\` |
+          | 设备 | \`${DEVICE}\`（ZTE ZXHN F7005MV3） |
           | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
 
           ### 保留内容
           - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
-          - 猫饭主题与首页面板（`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`）。
+          - 猫饭主题与首页面板（\`luci-theme-maofan\`、\`luci-app-maofan\`、\`maofan-data\`、\`maofan-stun\`）。
 
           ### PlusCN 增加
           - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
@@ -816,7 +839,7 @@ jobs:
           ### 产物
           ${ASSETS}
 
-          `*sysupgrade.bin` 用于网页升级，`*initramfs.itb` 用于 TTL/TFTP 内存引导。
+          \`*sysupgrade.bin\` 用于网页升级，\`*initramfs.itb\` 用于 TTL/TFTP 内存引导。
           刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
           EOF
           )
@@ -855,15 +878,15 @@ jobs:
         if: always()
         run: |
           {
-            echo "### ZWRT ${DEVICE_LABEL} / ${VARIANT}"
-            echo ""
-            echo "- 上游: `${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}`"
-            echo "- 设备: \`${DEVICE}\`"
-            echo "- 主题: \`luci-theme-maofan@${MAOFAN_SHA:-unknown}\`"
-            echo "- MQTT: Mosquitto + LuCI 中文页"
-            echo "- DNS: AdGuard Home + MosDNS v5（默认不接管 DNS）"
-            echo "- UPnP: miniupnpd nftables（默认关闭）"
-            echo "- 结果: ${{ job.status }}"
-            echo "- 产物数: ${IMAGE_COUNT:-0}"
-            echo "- Release: ${RELEASE_TAG:-（未发布）}"
+            printf '%s\\n' "### ZWRT ${DEVICE_LABEL} / ${VARIANT}"
+            printf '%s\\n' ""
+            printf '%s\\n' "- 上游: ${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}"
+            printf '%s\\n' "- 设备: ${DEVICE}"
+            printf '%s\\n' "- 主题: luci-theme-maofan"
+            printf '%s\\n' "- MQTT: Mosquitto + LuCI 中文页"
+            printf '%s\\n' "- DNS: AdGuard Home + MosDNS v5（默认不接管 DNS）"
+            printf '%s\\n' "- UPnP: miniupnpd nftables（默认关闭）"
+            printf '%s\\n' "- 结果: ${{ job.status }}"
+            printf '%s\\n' "- 产物数: ${IMAGE_COUNT:-0}"
+            printf '%s\\n' "- Release: ${RELEASE_TAG:-（未发布）}"
           } >> "$GITHUB_STEP_SUMMARY"
