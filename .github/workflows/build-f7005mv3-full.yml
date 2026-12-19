@@ -480,6 +480,11 @@ jobs:
           # 其 rpcd 后端用 ucode 写，探测设备状态复用上面的 ucode-mod-socket
           CONFIG_PACKAGE_luci-app-wolmon=y
 
+          # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
+          CONFIG_PACKAGE_mosquitto-ssl=y
+          CONFIG_PACKAGE_luci-app-mosquitto=y
+          CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
+
           # 命令行 WOL 工具，来自 packages feed 的 net/etherwake
           # luci-app-wolmon 只负责监控与界面，实际发包用 etherwake。
           # 若哪天上游把这个包移走，编译会报 "unknown package"，
@@ -565,6 +570,9 @@ jobs:
               CONFIG_PACKAGE_wireguard-tools \
               CONFIG_PACKAGE_luci-proto-wireguard \
               CONFIG_PACKAGE_luci-app-wolmon \
+              CONFIG_PACKAGE_mosquitto-ssl \
+              CONFIG_PACKAGE_luci-app-mosquitto \
+              CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn \
               CONFIG_PACKAGE_etherwake \
               CONFIG_PACKAGE_kmod-usb-core \
               CONFIG_PACKAGE_kmod-usb-xhci-hcd \
@@ -638,6 +646,11 @@ jobs:
           CONFIG_PACKAGE_wireguard-tools=y
           CONFIG_PACKAGE_luci-proto-wireguard=y
           CONFIG_PACKAGE_luci-app-wolmon=y
+
+          # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
+          CONFIG_PACKAGE_mosquitto-ssl=y
+          CONFIG_PACKAGE_luci-app-mosquitto=y
+          CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
           CONFIG_PACKAGE_etherwake=y
           CONFIG_PACKAGE_kmod-usb-core=y
           CONFIG_PACKAGE_kmod-usb-xhci-hcd=y
@@ -846,7 +859,7 @@ jobs:
             luci-theme-maofan luci-app-maofan \
             maofan-data maofan-stun luci-mod-dashboard \
             kmod-wireguard wireguard-tools luci-proto-wireguard \
-            luci-app-wolmon
+            luci-app-wolmon mosquitto-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn
           do
             if grep -qE "^${p} " "$man"; then
               echo "OK   镜像包含 $p"
