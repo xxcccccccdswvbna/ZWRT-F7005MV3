@@ -64,7 +64,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 ---
 
 > **上游分支：`next`**（该仓库的默认分支，受保护）。
-> `next` 比 `master` 领先约 58 个提交，包含 ZFP v3.0 微码、3 层 flowtable/NPU 加速、
+> `next` 比 `master` 更新，且持续接收 NPU / PON / 无线 / eBPF 等开发提交，包含 ZFP v3.0 微码、3 层 flowtable/NPU 加速、
 > zte-core 拆分为 7 个 APK 包、去品牌化 GE 驱动、FTTR/Mesh 预留等。
 > 就 F7005MV3 而言 **DTS 与分区布局与 `master` 完全一致**
 > （16 MiB `kernel` @ `0x00700000` + 233 MiB `ubi` @ `0x01700000`），
