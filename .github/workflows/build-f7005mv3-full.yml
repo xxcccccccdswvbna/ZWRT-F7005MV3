@@ -714,7 +714,7 @@ jobs:
 
           # 反向验收：四个明确排除的插件任何一个进入最终镜像，都必须让构建失败。
           for p in luci-app-prism luci-app-lumen luci-app-wolmon luci-app-flowproxy; do
-            if grep -qE "^\${p} " "$man"; then
+            if grep -qE "^${p} " "$man"; then
               echo "::error::最终镜像意外包含禁用插件 $p"
               exit 1
             else
