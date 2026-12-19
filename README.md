@@ -3,7 +3,7 @@
 本 README 对应 Fork 的 `pluscn-1.0` 定制分支；上游原始 `full` 分支保持不变。
 
 GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **ZTE ZXHN F7005MV3** 固件，
-并在纯上游代码的基础上额外内置猫饭主题与配套面板。
+并在上游 F7005MV3 固件基础上集成猫饭主题/面板、MQTT、AdGuard Home、MosDNS v5 与 nftables UPnP。
 
 工作流骨架来自 [NARIO520/zwrt-f7005mv3](https://github.com/NARIO520/zwrt-f7005mv3)，
 插件与主题以**源码包**形式从各自上游仓库动态拉取，编译进固件（不是刷完机再 opkg install）。
@@ -169,7 +169,9 @@ PlusCN 1.0 额外内置：
   双重校验工作树，只用 `.config` 选机型。
 - 三方包在构建时从各自仓库 `git clone --depth 1` 拉取，落到 `ZWRT/package/zthird/` 这个**新建的未跟踪目录**，
   因此上面的“零改动”校验依然成立（校验只针对已跟踪文件）。
-- **唯一的上游适配**：`feeds.conf.default` 里 `fxfall/luci` 是 pin 到某个 commit 的。
+- **Feed 同名包处理**：更新 feeds 后、安装 feeds 前，移除 `feeds/luci/applications/luci-app-adguardhome` 与 `feeds/packages/net/mosdns`，避免与带中文翻译的 AdGuard Home UI、MosDNS v5 重复；AdGuard Home 核心和 v2ray GeoIP/Geosite 仍使用当前 pinned packages feed。
+- Mosquitto、UPnP 及其中文翻译继续使用当前 pinned feeds；MosDNS v5 / geo2txt 与 AdGuard Home LuCI 从各自上游仓库拉取。
+- **Feed 版本适配**：`feeds.conf.default` 里 `fxfall/luci` pin 到某个 commit。
   工作流先探测这个 pin 能不能取到（用 `git fetch --depth 1`，与 feeds 取包方式一致）：
   取得到就**原样保留**，保证构建可复现；只有取不到时（历史上 `master` 的 `960e733f`
   就被 force-push 抹掉过，`feeds update` 会报 `upload-pack: not our ref`）才回退到
@@ -262,8 +264,8 @@ TTL 刷机教程与分区说明见上游 [`docs/README.md`](https://github.com/f
    缓存永远停在第一次的状态。
 4. **`CCACHE_MAXSIZE=4G`** —— GitHub 每仓库缓存总额 10 GB，不限制会互相挤掉。
 
-> **首次编译仍需 45–90 分钟**（要生成完整缓存），从第二次起通常降到 **15–25 分钟**。
-> 构建日志末尾的 `ccache -s` 会打印命中率，可据此确认缓存是否生效。
+> 基础 full 版曾测得首次编译约 45–90 分钟、缓存命中后约 15–25 分钟；PlusCN 新增 Go 核心和地理数据包，
+> 实际耗时会更长，具体以 Actions 运行时间为准。构建日志末尾的 `ccache -s` 会打印命中率。
 
 ## 注意
 
