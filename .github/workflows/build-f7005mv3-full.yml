@@ -1035,8 +1035,8 @@ jobs:
           - \`luci-app-wolmon\` — [my1639963/luci-app-wolmon](https://github.com/my1639963/luci-app-wolmon) \`${WOLMON_SHA}\`，局域网唤醒监控（ARP 发现 + ping 实时状态）
 
           - mosquitto-ssl + luci-app-mosquitto — MQTT Broker、客户端工具与中文管理页
-          - adguardhome + luci-app-adguardhome — AdGuard Home 核心、中文管理页（默认关闭 DNS 接管）
-          - mosdns + luci-app-mosdns — MosDNS v5、GeoIP/Geosite 与中文管理页（默认关闭 DNS 重定向）
+          - adguardhome + luci-app-adguardhome — AdGuard Home 核心、中文管理页（默认关闭 DNS 接管，UI 源码 ${ADGUARDHOME_SHA}）
+          - mosdns + luci-app-mosdns — MosDNS v5、GeoIP/Geosite 与中文管理页（默认关闭 DNS 重定向，UI 源码 ${MOSDNS_SHA}）
           - miniupnpd-nftables + luci-app-upnp — nftables UPnP（默认关闭）
 
           登录后首页即猫饭仪表盘；主题可在 **系统 → 语言和界面 → 主题** 里切换。
@@ -1069,7 +1069,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
-          # 每个版本（plain / plus / full）只保留最新 3 份 Release，更早的连同 tag 一并删除
+          # 每个版本（plain / plus / full / pluscn-1.0）只保留最新 3 份 Release，更早的连同 tag 一并删除
           for v in "" "-plus" "-full" "-pluscn-1.0"; do
             gh api --paginate "repos/${REPO}/releases?per_page=100" \
               --jq '.[].tag_name' \
