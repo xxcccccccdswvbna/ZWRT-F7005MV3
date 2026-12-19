@@ -1,20 +1,18 @@
-name: Build ZWRT F7005MV3 full
+name: Build ZWRT F7005MV3 PlusCN 1.0
 
-# full 变体：在 plus 的基础上再加编上游内置的 6 个插件（ZTE IPTV / prism / flowproxy /
-# dae / mcfast / lumen），并启用它们依赖的 eBPF 工具链与内核 BTF。
-#
-# 触发方式：本工作流只在 full 分支上响应 push；main 分支上仍由
-# build-f7005mv3-plus.yml 负责 plus 变体，两者 tag / artifact 互不覆盖。
+# PlusCN 1.0：基于 full 上游功能，追加中文 DNS / MQTT / UPnP 组件。
+# 只在 pluscn-1.0 分支维护；不改动 full 分支。
+# 上游源码始终跟随 fxfall/ZWRT 的 next 分支，构建日志记录实际 SHA。
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "自定义发布 tag（留空则自动生成 zwrt-F7005MV3-full-<日期>-<sha>）"
+        description: "自定义发布 tag（留空则自动生成 zwrt-F7005MV3-pluscn-1.0-<日期>-<sha>）"
         required: false
         default: ""
   push:
-    branches: [full]
+    branches: [pluscn-1.0]
     paths-ignore:
       - "**.md"
       - ".github/**"
@@ -23,13 +21,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-f7005mv3-full
+  group: build-f7005mv3-pluscn-1.0
   cancel-in-progress: false
 
 env:
   DEVICE: zte_f7005mv3
   DEVICE_LABEL: F7005MV3
-  VARIANT: full
+  VARIANT: pluscn-1.0
   UPSTREAM: fxfall/ZWRT
   UPSTREAM_REF: next
   # ccache 相关（上游 issue #269 的四条避坑要点）
@@ -202,6 +200,8 @@ jobs:
           # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
           git clone --depth 1 --branch main https://github.com/huladabang/luci-theme-maofan.git src-maofan
           git clone --depth 1 --branch main https://github.com/my1639963/luci-app-wolmon.git src-wolmon
+          git clone --depth 1 --branch main https://github.com/MinimaxFlora/luci-app-adguardhome.git src-adguardhome
+          git clone --depth 1 --branch v5 https://github.com/sbwml/luci-app-mosdns.git src-mosdns
 
           mkdir -p ZWRT/package/zthird
 
@@ -218,6 +218,37 @@ jobs:
           cp -a src-wolmon/src/luci-app-wolmon ZWRT/package/zthird/luci-app-wolmon
           rm -rf ZWRT/package/zthird/luci-app-wolmon/.git \
                  ZWRT/package/zthird/luci-app-wolmon/.github
+
+          # AdGuard Home LuCI：带 zh_Hans 翻译；核心由 packages feed 的 adguardhome 提供。
+          cp -a src-adguardhome ZWRT/package/zthird/luci-app-adguardhome
+          rm -rf ZWRT/package/zthird/luci-app-adguardhome/.git \
+                 ZWRT/package/zthird/luci-app-adguardhome/.github \
+                 ZWRT/package/zthird/luci-app-adguardhome/docs
+          # 默认不启用服务，也不接管 dnsmasq / 53 端口。
+          sed -i "s/option redirect 'dnsmasq-upstream'/option redirect 'none'/" \
+                 ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+
+          # MosDNS v5：核心、LuCI、geo2txt 一起加入；v2ray-geoip/geosite 继续使用当前 pinned packages feed。
+          for p in mosdns luci-app-mosdns geo2txt; do
+            cp -a "src-mosdns/$p" "ZWRT/package/zthird/$p"
+          done
+          # 默认关闭 DNS 重定向，服务本身也保持 enabled=0。
+          sed -i "s/option redirect '1'/option redirect '0'/" \
+                 ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
+          grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
+          grep -q "option redirect '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
+
+          # 首次启动默认简体中文，不修改用户后续手动选择。
+          install -d ZWRT/files/etc/uci-defaults
+          cat > ZWRT/files/etc/uci-defaults/99-luci-chinese <<'EOF'
+          #!/bin/sh
+          uci -q set luci.main.lang='zh_cn'
+          uci -q commit luci
+          exit 0
+          EOF
+          chmod 0755 ZWRT/files/etc/uci-defaults/99-luci-chinese
 
           # 它的 Makefile 写的是 `include ../../luci.mk`（按 luci feed 内的目录深度推的），
           # 挪到 package/zthird/ 后该相对路径不成立，会报 "luci.mk: No such file"。
@@ -250,6 +281,8 @@ jobs:
           {
             echo "MAOFAN_SHA=$(git -C src-maofan rev-parse --short=7 HEAD)"
             echo "WOLMON_SHA=$(git -C src-wolmon rev-parse --short=7 HEAD)"
+            echo "ADGUARDHOME_SHA=$(git -C src-adguardhome rev-parse --short=7 HEAD)"
+            echo "MOSDNS_SHA=$(git -C src-mosdns rev-parse --short=7 HEAD)"
           } >> "$GITHUB_ENV"
 
           echo "--- package/zthird"
@@ -353,6 +386,9 @@ jobs:
         working-directory: ZWRT
         run: |
           ./scripts/feeds update -a
+          # 用带中文翻译的第三方 LuCI app 替换 feeds 中同名旧包；MosDNS v5 替换 feed 内旧版核心。
+          rm -rf feeds/luci/applications/luci-app-adguardhome
+          rm -rf feeds/packages/net/mosdns
           ./scripts/feeds install -a
 
       - name: Restore ccache & dl cache
@@ -402,7 +438,7 @@ jobs:
           echo "CCACHE_DIR=$CCACHE_DIR"
           ccache -s || true
 
-      - name: Configure ${{ env.DEVICE_LABEL }} + full plugins + maofan suite
+      - name: Configure ${{ env.DEVICE_LABEL }} + PlusCN 1.0 packages
         working-directory: ZWRT
         run: |
           # 上游树有约 170 条 Kconfig 递归依赖，解析顺序偶尔会丢掉 prompt 被隐藏的符号，
@@ -412,6 +448,7 @@ jobs:
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_LUCI_LANG_zh_Hans=y
 
           # DEVEL 用来让 BPF_TOOLCHAIN 这个 choice 的 prompt 显形，否则会被强制回默认
           # 的「源码编译 LLVM」（USE_LLVM_BUILD），多花一小时且吃磁盘
@@ -485,6 +522,24 @@ jobs:
           CONFIG_PACKAGE_mosquitto-client-ssl=y
           CONFIG_PACKAGE_luci-app-mosquitto=y
           CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
+
+          # AdGuard Home：核心 + 带简体中文翻译的 LuCI 管理页
+          CONFIG_PACKAGE_adguardhome=y
+          CONFIG_PACKAGE_luci-app-adguardhome=y
+          CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
+
+          # MosDNS v5：核心 + LuCI + 简体中文 + GeoIP/Geosite 数据
+          CONFIG_PACKAGE_mosdns=y
+          CONFIG_PACKAGE_luci-app-mosdns=y
+          CONFIG_PACKAGE_luci-i18n-mosdns-zh-cn=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
+          CONFIG_PACKAGE_geo2txt=y
+
+          # UPnP：仅 nftables 后端，默认配置保持 enabled=0
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
 
           # 命令行 WOL 工具，来自 packages feed 的 net/etherwake
           # luci-app-wolmon 只负责监控与界面，实际发包用 etherwake。
@@ -575,6 +630,18 @@ jobs:
               CONFIG_PACKAGE_mosquitto-client-ssl \
               CONFIG_PACKAGE_luci-app-mosquitto \
               CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn \
+              CONFIG_PACKAGE_adguardhome \
+              CONFIG_PACKAGE_luci-app-adguardhome \
+              CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn \
+              CONFIG_PACKAGE_mosdns \
+              CONFIG_PACKAGE_luci-app-mosdns \
+              CONFIG_PACKAGE_luci-i18n-mosdns-zh-cn \
+              CONFIG_PACKAGE_v2ray-geoip \
+              CONFIG_PACKAGE_v2ray-geosite \
+              CONFIG_PACKAGE_geo2txt \
+              CONFIG_PACKAGE_miniupnpd-nftables \
+              CONFIG_PACKAGE_luci-app-upnp \
+              CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
               CONFIG_PACKAGE_etherwake \
               CONFIG_PACKAGE_kmod-usb-core \
               CONFIG_PACKAGE_kmod-usb-xhci-hcd \
@@ -654,6 +721,18 @@ jobs:
           CONFIG_PACKAGE_mosquitto-client-ssl=y
           CONFIG_PACKAGE_luci-app-mosquitto=y
           CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
+          CONFIG_PACKAGE_adguardhome=y
+          CONFIG_PACKAGE_luci-app-adguardhome=y
+          CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
+          CONFIG_PACKAGE_mosdns=y
+          CONFIG_PACKAGE_luci-app-mosdns=y
+          CONFIG_PACKAGE_luci-i18n-mosdns-zh-cn=y
+          CONFIG_PACKAGE_v2ray-geoip=y
+          CONFIG_PACKAGE_v2ray-geosite=y
+          CONFIG_PACKAGE_geo2txt=y
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
           CONFIG_PACKAGE_etherwake=y
           CONFIG_PACKAGE_kmod-usb-core=y
           CONFIG_PACKAGE_kmod-usb-xhci-hcd=y
@@ -862,7 +941,10 @@ jobs:
             luci-theme-maofan luci-app-maofan \
             maofan-data maofan-stun luci-mod-dashboard \
             kmod-wireguard wireguard-tools luci-proto-wireguard \
-            luci-app-wolmon mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn
+            luci-app-wolmon mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
+            adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
+            mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
+            miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn
           do
             if grep -qE "^${p} " "$man"; then
               echo "OK   镜像包含 $p"
@@ -925,7 +1007,7 @@ jobs:
 
           ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
           NOTES=$(cat <<EOF
-          **${DEVICE_LABEL} full（上游 6 插件 + 猫饭主题与面板 + WireGuard + WoL）** 固件。
+          **${DEVICE_LABEL} PlusCN 1.0（上游功能 + 猫饭主题面板 + WireGuard/WoL + MQTT + AdGuard Home + MosDNS v5 + UPnP）** 固件。
 
           | 项目 | 内容 |
           |---|---|
@@ -950,6 +1032,11 @@ jobs:
           - \`kmod-wireguard\` + \`wireguard-tools\` + \`luci-proto-wireguard\` — WireGuard VPN（内核模块 + \`wg\` 用户态 + LuCI 配置页）
           - \`luci-app-wolmon\` — [my1639963/luci-app-wolmon](https://github.com/my1639963/luci-app-wolmon) \`${WOLMON_SHA}\`，局域网唤醒监控（ARP 发现 + ping 实时状态）
 
+          - mosquitto-ssl + luci-app-mosquitto — MQTT Broker、客户端工具与中文管理页
+          - adguardhome + luci-app-adguardhome — AdGuard Home 核心、中文管理页（默认关闭 DNS 接管）
+          - mosdns + luci-app-mosdns — MosDNS v5、GeoIP/Geosite 与中文管理页（默认关闭 DNS 重定向）
+          - miniupnpd-nftables + luci-app-upnp — nftables UPnP（默认关闭）
+
           登录后首页即猫饭仪表盘；主题可在 **系统 → 语言和界面 → 主题** 里切换。
           WireGuard 在 **网络 → 接口 → 添加新接口 → 协议选 WireGuard VPN**；WoL 在 **网络 → WoL 监控**。
 
@@ -970,8 +1057,7 @@ jobs:
             gh release create "$TAG" out/* --repo "$REPO" \
               --title "ZWRT ${DEVICE_LABEL} ${VARIANT} ${TAG}" \
               --notes "$NOTES" \
-              --target full \
-              --latest
+              --target "$GITHUB_SHA" \
           fi
           echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
@@ -982,7 +1068,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           # 每个版本（plain / plus / full）只保留最新 3 份 Release，更早的连同 tag 一并删除
-          for v in "" "-plus" "-full"; do
+          for v in "" "-plus" "-full" "-pluscn-1.0"; do
             gh api --paginate "repos/${REPO}/releases?per_page=100" \
               --jq '.[].tag_name' \
               | grep -E "^zwrt-${DEVICE_LABEL}${v}-" \
