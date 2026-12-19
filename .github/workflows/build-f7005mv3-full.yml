@@ -239,6 +239,17 @@ jobs:
           grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
           grep -q "option redirect '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
 
+          # 原生在线升级：把 Releases 检查源指向用户自己的固件仓库。
+          # fwupdate 每日检查一次；只提示，不会自动刷写。
+          cat > ZWRT/files/etc/uci-defaults/98-fwupdate <<'EOF'
+          #!/bin/sh
+          uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
+          uci -q set fwupdate.main.auto_check='1'
+          uci -q commit fwupdate
+          exit 0
+          EOF
+          chmod 0755 ZWRT/files/etc/uci-defaults/98-fwupdate
+
           # 首次启动默认简体中文，不修改用户后续手动选择。
           install -d ZWRT/files/etc/uci-defaults
           cat > ZWRT/files/etc/uci-defaults/99-luci-chinese <<'EOF'
@@ -446,6 +457,11 @@ jobs:
           CONFIG_PACKAGE_maofan-stun=y
           CONFIG_PACKAGE_ucode-mod-socket=y
           CONFIG_PACKAGE_luci-mod-dashboard=y
+          CONFIG_PACKAGE_fwupdate=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
+          # ZWRT 原生在线升级：LuCI 首页提示 + GitHub Release 校验升级
+          CONFIG_PACKAGE_fwupdate=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
           # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
           CONFIG_PACKAGE_mosquitto-ssl=y
           CONFIG_PACKAGE_mosquitto-client-ssl=y
@@ -487,6 +503,10 @@ jobs:
               CONFIG_PACKAGE_maofan-stun \
               CONFIG_PACKAGE_ucode-mod-socket \
               CONFIG_PACKAGE_luci-mod-dashboard \
+              CONFIG_PACKAGE_fwupdate \
+              CONFIG_PACKAGE_luci-app-fwupdate \
+              CONFIG_PACKAGE_fwupdate \
+              CONFIG_PACKAGE_luci-app-fwupdate \
               CONFIG_PACKAGE_mosquitto-ssl \
               CONFIG_PACKAGE_mosquitto-client-ssl \
               CONFIG_PACKAGE_luci-app-mosquitto \
@@ -642,7 +662,8 @@ jobs:
             mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
             mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
-            miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn
+            miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
+            fwupdate luci-app-fwupdate
           do
             if grep -qE "^${p} " "$man"; then
               echo "OK   镜像包含 $p"
@@ -663,6 +684,130 @@ jobs:
           ls -lh ../out
           du -sh ../out
           echo "IMAGE_COUNT=$(find ../out -type f | wc -l)" >> "$GITHUB_ENV"
+
+      - name: Prepare native online-upgrade asset
+        working-directory: ZWRT
+        run: |
+          set -eu
+          RELEASE_FILE=$(find build_dir/target-* -path '*/etc/openwrt_release' -type f | head -n 1)
+          test -n "$RELEASE_FILE" || { echo "::error::找不到构建根文件系统的 /etc/openwrt_release"; exit 1; }
+          REV=$(sed -n "s/^DISTRIB_REVISION=['\\\"]\\?\\([^'\\\"]*\\).*/\\1/p" "$RELEASE_FILE" | head -n 1)
+          echo "DISTRIB_REVISION=$REV"
+          printf '%s' "$REV" | grep -Eq '^r[0-9]+(\\+[0-9]+)?-[0-9a-f]+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-${{ env.DEVICE_LABEL }}-${{ env.VARIANT }}-${{ env.UPSTREAM_SHA }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: |
+            ZWRT/build.log
+            ZWRT/defconfig.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CUSTOM_TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG="$CUSTOM_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="zwrt-${DEVICE_LABEL}-${VARIANT}-$(date -u +%Y%m%d)-${UPSTREAM_SHA}"
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+          ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
+          NOTES=$(cat <<EOF
+          **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 MQTT、AdGuard Home、MosDNS v5 与 UPnP。
+
+          | 项目 | 内容 |
+          |---|---|
+          | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) `${UPSTREAM_FULL_SHA}` |
+          | 设备 | `${DEVICE}`（ZTE ZXHN F7005MV3） |
+          | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
+
+          ### 保留内容
+          - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
+          - 猫饭主题与首页面板（`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`）。
+
+          ### PlusCN 增加
+          - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
+          - AdGuard Home 核心与中文 LuCI 管理页；默认不启用、不接管 dnsmasq、不抢占 53 端口。
+          - MosDNS v5、GeoIP / Geosite 数据与中文 LuCI 管理页；默认关闭服务及 DNS 重定向。
+          - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
+
+          不打包 Prism / FlowProxy / dae / ShellCrash 替代组件、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 请继续独立安装和管理。
+
+          ### 产物
+          ${ASSETS}
+
+          `*sysupgrade.bin` 用于网页升级，`*initramfs.itb` 用于 TTL/TFTP 内存引导。
+          刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
+          EOF
+          )
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "release $TAG 已存在，覆盖资产"
+            gh release upload "$TAG" out/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" out/* --repo "$REPO" \
+              --title "ZWRT ${DEVICE_LABEL} ${VARIANT} ${TAG}" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA"
+          fi
+          echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep newest 3 PlusCN releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # 仅清理 PlusCN 自己的 tag，绝不触碰 full / plus / plain 版本。
+          prefix="zwrt-${DEVICE_LABEL}-${VARIANT}-"
+          gh api --paginate "repos/${REPO}/releases?per_page=100" \
+            --jq '.[].tag_name' \
+            | awk -v prefix="${prefix}" 'index($0, prefix) == 1' \
+            | sort \
+            | head -n -3 \
+            | while read -r tag; do
+                echo "删除旧 PlusCN Release: $tag"
+                gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes
+              done
+          echo "PlusCN 清理完成：仅保留最新 3 份"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ZWRT ${DEVICE_LABEL} / ${VARIANT}"
+            echo ""
+            echo "- 上游: `${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}`"
+            echo "- 设备: \`${DEVICE}\`"
+            echo "- 主题: \`luci-theme-maofan@${MAOFAN_SHA:-unknown}\`"
+            echo "- MQTT: Mosquitto + LuCI 中文页"
+            echo "- DNS: AdGuard Home + MosDNS v5（默认不接管 DNS）"
+            echo "- UPnP: miniupnpd nftables（默认关闭）"
+            echo "- 结果: ${{ job.status }}"
+            echo "- 产物数: ${IMAGE_COUNT:-0}"
+            echo "- Release: ${RELEASE_TAG:-（未发布）}"
+          } >> "$GITHUB_STEP_SUMMARY"
+ || {
+            echo "::error::DISTRIB_REVISION 不符合 fwupdate 识别格式：$REV"; cat "$RELEASE_FILE"; exit 1;
+          }
+          SYSUPGRADE=$(find bin/targets -type f -name '*sysupgrade.bin' | head -n 1)
+          test -n "$SYSUPGRADE" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
+          cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$REV.bin"
+          sha256sum "../out/f7005mv3-sysupgrade-$REV.bin"
+          echo "✓ 已生成 fwupdate 可识别的唯一升级资产：f7005mv3-sysupgrade-$REV.bin"
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
