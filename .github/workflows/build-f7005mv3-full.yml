@@ -768,7 +768,7 @@ jobs:
           for p in \
             luci-theme-maofan luci-app-maofan maofan-data maofan-stun luci-mod-dashboard \
             uhttpd-mod-ubus rpcd-mod-file luci-app-homenet-sentinel \
-          mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
+            mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
             mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
             miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
