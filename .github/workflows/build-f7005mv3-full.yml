@@ -239,7 +239,7 @@ jobs:
           grep -q "option redirect '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
 
           # 原生在线升级：把 Releases 检查源指向用户自己的固件仓库。
-          # fwupdate 每日检查一次；只提示，不会自动刷写。
+          # fwupdate 每日检查一次；首页提醒并提供人工确认的下载、校验和刷写流程。
           install -d ZWRT/files/etc/uci-defaults
           cat > ZWRT/files/etc/uci-defaults/98-fwupdate <<'EOF'
           #!/bin/sh
@@ -322,7 +322,13 @@ jobs:
           \t}
           \trel = selected;
           }"""
-          for old, new, label in [(old_cfg,new_cfg,"config"),(old_url,new_url,"release URL"),(old_rel,new_rel,"release selection")]:
+          old_status = """\t\telse
+          \t\t\tupdate = (img.parsed.hash == fw.parsed.hash) ? 'current' : 'different';"""
+          new_status = """\t\telse if (img.parsed.hash == fw.parsed.hash)
+          \t\t\tupdate = 'current';
+          \t\telse
+          \t\t\tupdate = (img.parsed.revision == cfg.ignore) ? 'ignored' : 'available';"""
+          for old, new, label in [(old_cfg,new_cfg,"config"),(old_url,new_url,"release URL"),(old_rel,new_rel,"release selection"),(old_status,new_status,"same-revision hash comparison")]:
               if old not in s:
                   raise SystemExit("Cannot patch fwupdate: missing " + label)
               s = s.replace(old, new, 1)
