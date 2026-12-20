@@ -420,6 +420,41 @@ jobs:
         working-directory: ZWRT
         run: |
           ./scripts/feeds update -a
+
+          # AdGuard Home：同步 OpenWrt packages 官方 v1.0.2 打包定义（源码与前端哈希均已核验）。
+          # 核心二进制仍由官方 AdGuardTeam/AdGuardHome 源码编译；不使用第三方预编译核心。
+          # 只保留核心包的二进制、运行所需 capabilities/sysctl；服务配置与 init
+          # 统一交给 luci-app-adguardhome 的 /etc/init.d/AdGuardHome，避免大小写两套服务并存。
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("feeds/packages/net/adguardhome/Makefile")
+          s = p.read_text()
+          replacements = [
+              ("PKG_VERSION:=1.0.0", "PKG_VERSION:=1.0.2"),
+              ("PKG_HASH:=4ebc7855bef72880b2aeb0fd0334dc9453160315e2703d218a2f9734986013aa",
+               "PKG_HASH:=9d50be5eec8527b6fe4cdb62f7e9a7329964698625056688cb2ab5daab6cc29b"),
+              ("FRONTEND_HASH:=b17b684eb57289455c620164f8734b06546e01f52424c3709ee6cf9656edddc9",
+               "FRONTEND_HASH:=aac615d53d86b821038937614b1746193fb1e7a92eb1a11943580476d9a16c92"),
+          ]
+          for old, new in replacements:
+              if old in s:
+                  s = s.replace(old, new, 1)
+              elif new not in s:
+                  raise SystemExit("AdGuardHome package definition changed unexpectedly; missing: " + old)
+          # 核心包不再安装第二套 UCI 配置/init/uci-defaults；LuCI app 是唯一服务管理器。
+          s = s.replace("/etc/adguardhome/adguardhome.yaml\n/etc/config/adguardhome\n", "")
+          s = s.replace("\t$(INSTALL_DIR) $(1)/etc/config\n\t$(INSTALL_CONF) ./files/adguardhome.conf $(1)/etc/config/adguardhome\n", "")
+          s = s.replace("\t$(INSTALL_DIR) $(1)/etc/init.d\n\t$(INSTALL_BIN) ./files/adguardhome.init $(1)/etc/init.d/adguardhome\n", "")
+          s = s.replace("\t$(INSTALL_DIR) $(1)/etc/uci-defaults\n\t$(INSTALL_BIN) ./files/adguardhome.defaults $(1)/etc/uci-defaults/adguardhome\n", "")
+          if "/etc/init.d/adguardhome" in s or "/etc/config/adguardhome" in s:
+              raise SystemExit("AdGuardHome duplicate lowercase service/config still present in package recipe")
+          if "PKG_VERSION:=1.0.2" not in s or "PKG_HASH:=9d50be5eec8527b6fe4cdb62f7e9a7329964698625056688cb2ab5daab6cc29b" not in s or "FRONTEND_HASH:=aac615d53d86b821038937614b1746193fb1e7a92eb1a11943580476d9a16c92" not in s:
+              raise SystemExit("AdGuardHome v1.0.2 version/hash verification failed")
+          p.write_text(s)
+          print("✓ AdGuardHome core pinned to official v1.0.2 source + frontend hashes")
+          print("✓ lowercase adguardhome init/config/defaults removed; LuCI service owns lifecycle")
+          PY
+
           # 用带中文翻译的第三方 LuCI app 替换 feeds 中同名旧包；MosDNS v5 替换 feed 内旧版核心。
           rm -rf feeds/luci/applications/luci-app-adguardhome
           rm -rf feeds/packages/net/mosdns
@@ -532,7 +567,7 @@ jobs:
           CONFIG_PACKAGE_luci-app-mosquitto=y
           CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
 
-          # AdGuard Home：核心 + 带简体中文翻译的 LuCI 管理页
+          # AdGuard Home 官方核心 v1.0.2 + 中文 LuCI 管理页；单一 LuCI 服务管理器，默认关闭且不接管 DNS
           CONFIG_PACKAGE_adguardhome=y
           CONFIG_PACKAGE_luci-app-adguardhome=y
           CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
@@ -855,7 +890,7 @@ jobs:
           ### PlusCN 增加
           - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
           - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
-          - AdGuard Home 核心与中文 LuCI 管理页；默认不启用、不接管 dnsmasq、不抢占 53 端口。
+          - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
           - MosDNS v5、GeoIP / Geosite 数据与中文 LuCI 管理页；默认关闭服务及 DNS 重定向。
           - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
 
