@@ -195,6 +195,11 @@ jobs:
           echo "UPSTREAM_FULL_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git log -1 --format='%H %ad %s' --date=iso
 
+      - name: Enable ARM64 emulation for NativeAOT container
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Fetch third-party packages
         run: |
           # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
@@ -206,7 +211,8 @@ jobs:
           # 仅为本机 aarch64_generic 目标编译 linux-musl-arm64 NativeAOT 二进制。
           git clone --depth 1 https://github.com/leleji/HomeNetSentinel.git src-homenet-sentinel
           mkdir -p "$RUNNER_TEMP/homenet-sentinel-publish"
-          docker run --rm \
+          # 使用 ARM64 Alpine 容器原生编译，避免 x86_64 Alpine 缺少 ARM64 musl GCC 启动文件/运行库。
+          docker run --rm --platform linux/arm64 \
             -v "$GITHUB_WORKSPACE/src-homenet-sentinel":/src \
             -v "$RUNNER_TEMP/homenet-sentinel-publish":/out \
             -w /src \
@@ -214,6 +220,12 @@ jobs:
             sh -lc '
               set -e
               apk add --no-cache clang lld musl-dev zlib-dev build-base
+              echo "=== ARM64 musl toolchain ==="
+              uname -m
+              gcc -dumpmachine
+              test -f "$(gcc -print-file-name=crtbeginS.o)"
+              test -f "$(gcc -print-file-name=crtendS.o)"
+              test -f "$(gcc -print-file-name=libgcc.a)"
               dotnet publish HomeNetSentinel/HomeNetSentinel.csproj \
                 -c Release -r linux-musl-arm64 \
                 -p:PublishAot=true -p:SelfContained=true \
