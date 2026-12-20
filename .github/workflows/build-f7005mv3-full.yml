@@ -224,9 +224,11 @@ jobs:
                  ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
-          # 上游 LuCI 包 postinst 会 enable 服务；PlusCN 镜像默认不注册开机启动。
-          sed -i '/AdGuardHome.*enable/d' ZWRT/package/zthird/luci-app-adguardhome/Makefile
-          ! grep -q 'AdGuardHome.*enable' ZWRT/package/zthird/luci-app-adguardhome/Makefile
+          # 保留 LuCI 包的开机服务注册：init 脚本会读取 UCI enabled=0 并保持停止状态；
+          # 用户在页面启用后，重启仍可自动运行。不要删除 enable，否则用户启用后重启会失效。
+          grep -q 'AdGuardHome.*enable' ZWRT/package/zthird/luci-app-adguardhome/Makefile
+          grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
 
           # MosDNS v5：核心、LuCI、geo2txt 一起加入；v2ray-geoip/geosite 继续使用当前 pinned packages feed。
           for p in mosdns luci-app-mosdns geo2txt; do
@@ -793,6 +795,15 @@ jobs:
               exit 1
             fi
           done
+
+          # 核心版本验收：不能只检查包名，必须确认最终镜像确实带入官方 v1.0.2。
+          if grep -qE '^adguardhome[[:space:]]+-[[:space:]]+1\\.0\\.2([.-]|$)' "$man"; then
+            echo "OK   镜像内 AdGuard Home 核心版本为官方 v1.0.2"
+          else
+            echo "::error::镜像内 AdGuard Home 核心不是官方 v1.0.2"
+            grep -E '^adguardhome[[:space:]]' "$man" || true
+            exit 1
+          fi
 
           # 反向验收：四个明确排除的插件任何一个进入最终镜像，都必须让构建失败。
           for p in luci-app-prism luci-app-lumen luci-app-wolmon luci-app-flowproxy; do
