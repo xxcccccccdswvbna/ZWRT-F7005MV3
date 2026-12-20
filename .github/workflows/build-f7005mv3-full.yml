@@ -574,6 +574,9 @@ jobs:
           CONFIG_PACKAGE_v2ray-geosite=y
           CONFIG_PACKAGE_geo2txt=y
 
+          # ShellCrash nftables TProxy：删除 Prism 后独立保留其原先自动引入的内核模块依赖
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-nft-socket=y
           # UPnP：仅 nftables 后端，默认配置保持 enabled=0
           CONFIG_PACKAGE_miniupnpd-nftables=y
           CONFIG_PACKAGE_luci-app-upnp=y
@@ -622,6 +625,8 @@ jobs:
               CONFIG_PACKAGE_miniupnpd-nftables \
               CONFIG_PACKAGE_luci-app-upnp \
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
+              CONFIG_PACKAGE_kmod-nft-tproxy \
+              CONFIG_PACKAGE_kmod-nft-socket \
               CONFIG_CCACHE \
               CONFIG_BPF_TOOLCHAIN_HOST
             do
@@ -678,6 +683,8 @@ jobs:
           CONFIG_PACKAGE_miniupnpd-nftables=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-nft-socket=y
           # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
           # CONFIG_PACKAGE_luci-app-prism is not set
           # CONFIG_PACKAGE_luci-app-lumen is not set
@@ -772,6 +779,7 @@ jobs:
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
             mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
             miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
+            kmod-nft-tproxy kmod-nf-tproxy kmod-nft-socket \
             fwupdate luci-app-fwupdate
           do
             if grep -qE "^${p} " "$man"; then
