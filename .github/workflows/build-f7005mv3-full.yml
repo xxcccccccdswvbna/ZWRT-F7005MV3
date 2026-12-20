@@ -64,7 +64,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
-            /opt/az /usr/share/swift /var/lib/docker /var/lib/containerd \
+            /opt/az /usr/share/swift \
             /usr/local/go /usr/lib/jvm /usr/lib/mono /opt/microsoft
           sudo apt-get clean
           df -h /
