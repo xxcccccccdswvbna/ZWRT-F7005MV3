@@ -878,7 +878,7 @@ jobs:
           ### PlusCN 增加
           - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
           - HomeNet Sentinel：使用 leleji 上游原版 LuCI 页面与服务程序，NativeAOT 编译为 linux-musl-arm64。
-- Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
+          - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
           - AdGuard Home 核心与中文 LuCI 管理页；默认不启用、不接管 dnsmasq、不抢占 53 端口。
           - MosDNS v5、GeoIP / Geosite 数据与中文 LuCI 管理页；默认关闭服务及 DNS 重定向。
           - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
