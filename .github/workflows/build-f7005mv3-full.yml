@@ -797,7 +797,7 @@ jobs:
           done
 
           # 核心版本验收：不能只检查包名，必须确认最终镜像确实带入官方 v1.0.2。
-          if grep -qE '^adguardhome[[:space:]]+-[[:space:]]+1\\.0\\.2([.-]|$)' "$man"; then
+          if grep -qE '^adguardhome[[:space:]]+-[[:space:]]+1\.0\.2([.-]|$)' "$man"; then
             echo "OK   镜像内 AdGuard Home 核心版本为官方 v1.0.2"
           else
             echo "::error::镜像内 AdGuard Home 核心不是官方 v1.0.2"
