@@ -1,6 +1,6 @@
 name: Build ZWRT F7005MV3 PlusCN 1.0
 
-# PlusCN 1.0：保留 ZWRT 设备底层适配与猫饭面板，只增加用户指定的 DNS / MQTT / UPnP。
+# PlusCN 1.0：唯一正式构建版本。保留 ZWRT 底层适配与猫饭面板，增加 DNS / MQTT / UPnP / Home Assistant Ubus 依赖。
 # 只在 pluscn-1.0 分支维护；不改动 full 分支。
 # 上游源码始终跟随 fxfall/ZWRT 的 next 分支，构建日志记录实际 SHA。
 
@@ -516,6 +516,10 @@ jobs:
           # ZWRT 原生在线升级：LuCI 首页提示 + GitHub Release 校验升级
           CONFIG_PACKAGE_fwupdate=y
           CONFIG_PACKAGE_luci-app-fwupdate=y
+          # Home Assistant FaserF ha-openwrt v2.6.1：Ubus HTTP 接入及文件读取基础依赖
+          CONFIG_PACKAGE_uhttpd-mod-ubus=y
+          CONFIG_PACKAGE_rpcd-mod-file=y
+
           # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
           CONFIG_PACKAGE_mosquitto-ssl=y
           CONFIG_PACKAGE_mosquitto-client-ssl=y
@@ -564,6 +568,8 @@ jobs:
               CONFIG_PACKAGE_luci-mod-dashboard \
               CONFIG_PACKAGE_fwupdate \
               CONFIG_PACKAGE_luci-app-fwupdate \
+              CONFIG_PACKAGE_uhttpd-mod-ubus \
+              CONFIG_PACKAGE_rpcd-mod-file \
               CONFIG_PACKAGE_mosquitto-ssl \
               CONFIG_PACKAGE_mosquitto-client-ssl \
               CONFIG_PACKAGE_luci-app-mosquitto \
@@ -615,6 +621,10 @@ jobs:
           CONFIG_PACKAGE_maofan-stun=y
           CONFIG_PACKAGE_ucode-mod-socket=y
           CONFIG_PACKAGE_luci-mod-dashboard=y
+          # Home Assistant FaserF ha-openwrt v2.6.1：Ubus HTTP 接入及文件读取基础依赖
+          CONFIG_PACKAGE_uhttpd-mod-ubus=y
+          CONFIG_PACKAGE_rpcd-mod-file=y
+
           # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
           CONFIG_PACKAGE_mosquitto-ssl=y
           CONFIG_PACKAGE_mosquitto-client-ssl=y
@@ -721,7 +731,8 @@ jobs:
           test -f "$man" || { echo "::error::没找到 manifest"; exit 1; }
           for p in \
             luci-theme-maofan luci-app-maofan maofan-data maofan-stun luci-mod-dashboard \
-            mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
+            uhttpd-mod-ubus rpcd-mod-file \
+          mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
             mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
             miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
@@ -829,7 +840,8 @@ jobs:
           - 猫饭主题与首页面板（\`luci-theme-maofan\`、\`luci-app-maofan\`、\`maofan-data\`、\`maofan-stun\`）。
 
           ### PlusCN 增加
-          - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
+          - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
+- Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
           - AdGuard Home 核心与中文 LuCI 管理页；默认不启用、不接管 dnsmasq、不抢占 53 端口。
           - MosDNS v5、GeoIP / Geosite 数据与中文 LuCI 管理页；默认关闭服务及 DNS 重定向。
           - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
