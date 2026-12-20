@@ -207,7 +207,7 @@ jobs:
           git clone --depth 1 https://github.com/leleji/HomeNetSentinel.git src-homenet-sentinel
           mkdir -p "$RUNNER_TEMP/homenet-sentinel-publish"
           docker run --rm \
-            -v "$GITHUB_WORKSPACE/src-homenet-sentinel":/src:ro \
+            -v "$GITHUB_WORKSPACE/src-homenet-sentinel":/src \
             -v "$RUNNER_TEMP/homenet-sentinel-publish":/out \
             -w /src \
             mcr.microsoft.com/dotnet/sdk:10.0-alpine \
