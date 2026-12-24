@@ -1,0 +1,58 @@
+name: Check ZWRT upstream updates
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-zwrt-upstream-pluscn-1.0
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Compare upstream next with latest PlusCN release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          UPSTREAM: fxfall/ZWRT
+          UPSTREAM_REF: next
+          RELEASE_PREFIX: zwrt-F7005MV3-pluscn-1.0-
+        run: |
+          set -euo pipefail
+
+          upstream_sha="$(git ls-remote "https://github.com/${UPSTREAM}.git" "refs/heads/${UPSTREAM_REF}" | awk 'NR == 1 {print $1}')"
+          if [ -z "${upstream_sha}" ]; then
+            echo "::error::无法读取上游 ${UPSTREAM}@${UPSTREAM_REF}"
+            exit 1
+          fi
+          echo "当前上游 SHA: ${upstream_sha}"
+
+          releases="$(gh api "repos/${REPO}/releases?per_page=100")"
+          built_sha="$(printf '%s' "${releases}" | jq -r --arg prefix "${RELEASE_PREFIX}" '
+            [.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith($prefix)))]
+            | sort_by(.published_at) | last | (.body // "")
+            | try capture("[0-9a-f]{40}").string catch ""
+          ')"
+
+          echo "最近发布固件所用上游 SHA: ${built_sha:-（尚无可比较的 Release）}"
+          if [ "${upstream_sha}" = "${built_sha}" ]; then
+            echo "上游没有新提交，无需处理。"
+            exit 0
+          fi
+
+          {
+            echo "## 检测到 ZWRT 上游更新"
+            echo
+            echo "- 上游分支：${UPSTREAM}@${UPSTREAM_REF}"
+            echo "- 最新上游 Commit：`${upstream_sha}`"
+            echo "- 最近 PlusCN Release 使用的 Commit：`${built_sha:-无}`"
+            echo
+            echo "本工作流只检查并报告，不会自动触发编译或发布。确认需要更新后，请手动运行 **Build ZWRT F7005MV3 PlusCN 1.0**。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::检测到 ZWRT 上游有更新；本工作流不会自动编译，请手动决定是否构建。"
