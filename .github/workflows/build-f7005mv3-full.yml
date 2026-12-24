@@ -280,8 +280,8 @@ jobs:
           s = makefile.read_text()
           needle = '\tchmod +x "$' + '$' + '{IPKG_INSTROOT}/usr/share/AdGuardHome/"* 2>/dev/null\n'
           addition = needle + '''\t# AdGuardHome workdir：统一为 root:root 0755。
-          \tif [ -n "${IPKG_INSTROOT}" ]; then
-          \t\tinstall -d -o 0 -g 0 -m 0755 "${IPKG_INSTROOT}/etc/AdGuardHome"
+          \tif [ -n "$IPKG_INSTROOT" ]; then
+          \t\tinstall -d -o 0 -g 0 -m 0755 "$IPKG_INSTROOT/etc/AdGuardHome"
           \telse
           \t\tinstall -d -o 0 -g 0 -m 0755 /etc/AdGuardHome
           \tfi
@@ -300,7 +300,7 @@ jobs:
           s = defaults.read_text()
           anchor = "uci -q commit AdGuardHome\n"
           addition = '''# 修复目录属主和权限，不改动目录内已有数据。
-          install -d -o root -g root -m 0755 /etc/AdGuardHome
+          mkdir -p /etc/AdGuardHome\n          chown root:root /etc/AdGuardHome\n          chmod 0755 /etc/AdGuardHome
           if ! uci -q get AdGuardHome.AdGuardHome.upprotect 2>/dev/null | grep -Fxq '/etc/AdGuardHome'; then
               uci -q add_list AdGuardHome.AdGuardHome.upprotect='/etc/AdGuardHome'
           fi
