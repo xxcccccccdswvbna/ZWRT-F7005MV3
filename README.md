@@ -12,13 +12,28 @@
 - 猫饭主题与首页面板：`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`。
 - LuCI 简体中文界面及现有设备管理功能。
 
-**只额外加入以下服务：**
+**只额外加入以下服务与管理工具：**
 - **Mosquitto MQTT**：Broker、客户端工具、LuCI 管理页和简体中文翻译。
 - **AdGuard Home**：核心程序、LuCI 管理页和简体中文翻译。
 - **MosDNS v5**：核心、LuCI 管理页、GeoIP / Geosite 数据及简体中文翻译。
 - **UPnP**：`miniupnpd-nftables` 后端、LuCI 管理页和简体中文翻译。
+- **Lucky 标准轻量版**：Lucky 核心、LuCI 管理页和简体中文翻译；不使用体积更大的 Wanji 全能版。
+- **ShellCrash**：只把官方安装脚本集成进固件，提供 `shellcrash-install` 安装入口；不打包 ShellCrash 运行文件、Mihomo / Sing-box 代理内核及 GeoIP / GeoSite 规则库，首次安装或使用时由用户自行下载，避免明显增加固件体积。
+- **Tailscale**：AArch64 组网核心、LuCI Community 管理页和简体中文翻译，用于远程组网。
+- **nlbwmon**：设备流量统计核心、LuCI 管理页和简体中文翻译，用于查看各设备的流量累计与统计；与猫饭首页的实时网速展示用途不同。
 
-不额外打包 Prism、FlowProxy、dae、Lumen、WireGuard、WoL 监控、ZTE IPTV 插件套件及 USB 4G/5G 拨号组件。固件不内置 ShellCrash 或其他科学上网核心；ShellCrash 由用户独立安装和管理。
+不额外打包 Prism、FlowProxy、dae、Lumen、ZeroTier、WireGuard、WoL 监控、ZTE IPTV 插件套件及 USB 4G/5G 拨号组件。Lucky 已覆盖的 DDNS、反向代理、端口转发、证书等功能不再重复堆叠独立插件。ShellCrash 仅预置安装脚本，代理内核与规则由用户自行下载。
+
+## 新增工具说明
+
+| 工具 | 固件集成内容 | 运行与下载策略 |
+|---|---|---|
+| Lucky | 标准轻量版核心 + LuCI 中文管理页 | 不选 Wanji 全能版；按需配置和使用 |
+| ShellCrash | 仅官方安装脚本，命令为 `shellcrash-install` | Mihomo / Sing-box 核心、ShellCrash 运行文件及规则库不随固件打包，安装后自行下载 |
+| Tailscale | AArch64 核心 + LuCI Community 中文管理页 | 用于远程组网；首次使用时在 LuCI 中检查服务状态并按需启用 |
+| nlbwmon | 流量统计核心 + LuCI 中文管理页 | 用于设备累计流量统计；默认不作为必须常驻服务，按需启用 |
+
+以上组件会随 PlusCN 固件一起构建。README 中列出的集成内容表示工作流已配置打包，不代表已经完成真机功能验证；实际可用性以对应构建成功、软件包清单和刷机后的检查为准。
 
 ## DNS 与服务默认行为
 
