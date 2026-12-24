@@ -269,6 +269,84 @@ jobs:
                  ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          # AdGuardHome：修复实际工作目录权限，并让 sysupgrade 保留数据目录。
+          # 配置中的真实路径为 /etc/AdGuardHome（大小写敏感）。
+          AGH_PKG="ZWRT/package/zthird/luci-app-adguardhome"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          pkg = Path("ZWRT/package/zthird/luci-app-adguardhome")
+          makefile = pkg / "Makefile"
+          s = makefile.read_text()
+          needle = '\tchmod +x "$' + '$' + '{IPKG_INSTROOT}/usr/share/AdGuardHome/"* 2>/dev/null\n'
+          addition = needle + '''\t# AdGuardHome workdir：统一为 root:root 0755。
+          \tif [ -n "$IPKG_INSTROOT" ]; then
+          \t\tinstall -d -o 0 -g 0 -m 0755 "$IPKG_INSTROOT/etc/AdGuardHome"
+          \telse
+          \t\tinstall -d -o 0 -g 0 -m 0755 /etc/AdGuardHome
+          \tfi
+          '''
+          if needle not in s: raise SystemExit("Makefile postinst anchor not found")
+          if "install -d -o 0 -g 0 -m 0755 /etc/AdGuardHome" not in s:
+              makefile.write_text(s.replace(needle, addition, 1))
+
+          cfg = pkg / "root/etc/config/AdGuardHome"
+          s = cfg.read_text()
+          if "list upprotect '/etc/AdGuardHome'" not in s:
+              s = s.replace("        option workdir '/etc/AdGuardHome'\n", "        option workdir '/etc/AdGuardHome'\n        list upprotect '/etc/AdGuardHome'\n", 1)
+              cfg.write_text(s)
+
+          defaults = pkg / "root/etc/uci-defaults/40_luci-AdGuardHome"
+          s = defaults.read_text()
+          anchor = "uci -q commit AdGuardHome\n"
+          addition = '''# 修复目录属主和权限，不改动目录内已有数据。
+          install -d -o root -g root -m 0755 /etc/AdGuardHome
+          if ! uci -q get AdGuardHome.AdGuardHome.upprotect 2>/dev/null | grep -Fxq '/etc/AdGuardHome'; then
+              uci -q add_list AdGuardHome.AdGuardHome.upprotect='/etc/AdGuardHome'
+          fi
+          uci -q commit AdGuardHome
+          '''
+          if anchor not in s: raise SystemExit("uci-defaults commit anchor not found")
+          if "install -d -o root -g root -m 0755 /etc/AdGuardHome" not in s:
+              defaults.write_text(s.replace(anchor, addition, 1))
+
+          init = pkg / "root/etc/init.d/AdGuardHome"
+          s = init.read_text()
+          block = '''\tconfig_get binpath $CONFIGURATION binpath "/usr/bin/AdGuardHome"
+          \tconfig_get logfile $CONFIGURATION logfile ""
+          \tconfig_get workdir $CONFIGURATION workdir "/etc/AdGuardHome"
+          \tconfig_get upprotect $CONFIGURATION upprotect ""
+          \tif [ -n "$upprotect" ]; then
+          \t\tmkdir -p /lib/upgrade/keep.d
+          \t\techo -n > /lib/upgrade/keep.d/luci-app-adguardhome
+          \t\tconfig_list_foreach $CONFIGURATION upprotect _add_upprotect_file
+          \t\tsort -u /lib/upgrade/keep.d/luci-app-adguardhome -o /lib/upgrade/keep.d/luci-app-adguardhome
+          \tfi
+          '''
+          if block not in s: raise SystemExit("init upprotect block not found")
+          s = s.replace(block, "", 1)
+          anchor = '\tconfig_get_bool enabled $CONFIGURATION enabled 0\n\t# update crontab\n'
+          moved = '''\tconfig_get_bool enabled $CONFIGURATION enabled 0
+
+          \t# 即使服务关闭，也生成 sysupgrade keep.d 保留清单。
+          \tconfig_get binpath $CONFIGURATION binpath "/usr/bin/AdGuardHome"
+          \tconfig_get logfile $CONFIGURATION logfile ""
+          \tconfig_get workdir $CONFIGURATION workdir "/etc/AdGuardHome"
+          \tconfig_get upprotect $CONFIGURATION upprotect ""
+          \tif [ -n "$upprotect" ]; then
+          \t\tmkdir -p /lib/upgrade/keep.d
+          \t\techo -n > /lib/upgrade/keep.d/luci-app-adguardhome
+          \t\tconfig_list_foreach $CONFIGURATION upprotect _add_upprotect_file
+          \t\tsort -u /lib/upgrade/keep.d/luci-app-adguardhome -o /lib/upgrade/keep.d/luci-app-adguardhome
+          \tfi
+
+          \t# update crontab
+          '''
+          if anchor not in s: raise SystemExit("init start_service anchor not found")
+          init.write_text(s.replace(anchor, moved, 1))
+          print("AdGuardHome permission + upprotect patch applied")
+          PY
+          grep -nE 'AdGuardHome|upprotect|install -d -o' "$AGH_PKG/Makefile" "$AGH_PKG/root/etc/config/AdGuardHome" "$AGH_PKG/root/etc/uci-defaults/40_luci-AdGuardHome" "$AGH_PKG/root/etc/init.d/AdGuardHome" | tail -40
           # 保留 LuCI 包的开机服务注册：init 脚本会读取 UCI enabled=0 并保持停止状态；
           # 用户在页面启用后，重启仍可自动运行。不要删除 enable，否则用户启用后重启会失效。
           grep -q 'AdGuardHome.*enable' ZWRT/package/zthird/luci-app-adguardhome/Makefile
