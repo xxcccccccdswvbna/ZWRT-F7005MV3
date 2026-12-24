@@ -195,6 +195,51 @@ jobs:
           echo "UPSTREAM_FULL_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git log -1 --format='%H %ad %s' --date=iso
 
+      - name: Stamp firmware identity into image
+        working-directory: ZWRT
+        env:
+          CUSTOM_TAG: ${{ inputs.tag }}
+        run: |
+          # Capture one timestamp at build start and use it consistently in the image and Release.
+          BUILD_EPOCH=$(date -u +%s)
+          BUILD_TIME_BEIJING=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
+          BUILD_DATE=$(date -u +%Y%m%d)
+          REPO_SHA="${GITHUB_SHA}"
+          TAG="$CUSTOM_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="zwrt-F7005MV3-pluscn-1.0-${BUILD_DATE}-${UPSTREAM_SHA}"
+          fi
+
+          {
+            echo "BUILD_EPOCH=$BUILD_EPOCH"
+            echo "BUILD_TIME_BEIJING=$BUILD_TIME_BEIJING"
+            echo "BUILD_DATE=$BUILD_DATE"
+            echo "REPO_SHA=$REPO_SHA"
+            echo "RELEASE_TAG=$TAG"
+          } >> "$GITHUB_ENV"
+
+          install -d files/etc
+          cat > files/etc/openwrt_release <<EOF
+          DISTRIB_ID='ZWRT'
+          DISTRIB_RELEASE='25.12-SNAPSHOT'
+          DISTRIB_REVISION='r0-${UPSTREAM_SHA}'
+          DISTRIB_TARGET='zte/zx279133'
+          DISTRIB_ARCH='aarch64_cortex-a53'
+          DISTRIB_DESCRIPTION='ZWRT F7005MV3 PlusCN 1.0 r0-${UPSTREAM_SHA} | Build: ${BUILD_TIME_BEIJING} Beijing | ${TAG}'
+          DISTRIB_TAINTS='no-all'
+          DISTRIB_BUILD_DATE='${BUILD_EPOCH}'
+          DISTRIB_BUILD_TIME='${BUILD_TIME_BEIJING} Beijing'
+          DISTRIB_BUILD_ID='${TAG}'
+          DISTRIB_BUILD_COMMIT='${REPO_SHA}'
+          DISTRIB_BUILD_UPSTREAM='${UPSTREAM_FULL_SHA}'
+          EOF
+
+          echo "=== Embedded firmware identity ==="
+          cat files/etc/openwrt_release
+          grep -q "DISTRIB_REVISION='r0-${UPSTREAM_SHA}'" files/etc/openwrt_release
+          grep -q "DISTRIB_BUILD_DATE='${BUILD_EPOCH}'" files/etc/openwrt_release
+          grep -q "DISTRIB_BUILD_ID='${TAG}'" files/etc/openwrt_release
+
       - name: Fetch third-party packages
         run: |
           # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
@@ -878,11 +923,8 @@ jobs:
             echo "::warning::分支已有更新提交，当前旧构建不发布 Release"
             exit 0
           fi
-          TAG="$CUSTOM_TAG"
-          if [ -z "$TAG" ]; then
-            TAG="zwrt-${DEVICE_LABEL}-${VARIANT}-$(date -u +%Y%m%d)-${UPSTREAM_SHA}"
-          fi
-          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          TAG="${RELEASE_TAG}"
+          test -n "$TAG" || { echo "::error::固件镜像中未生成 RELEASE_TAG"; exit 1; }
 
           ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
           NOTES=$(cat <<EOF
@@ -893,6 +935,10 @@ jobs:
           | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) \`${UPSTREAM_FULL_SHA}\` |
           | 设备 | \`${DEVICE}\`（ZTE ZXHN F7005MV3） |
           | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
+
+          | 镜像版本 | `${RELEASE_TAG}` |
+          | 镜像构建时间 | `${BUILD_TIME_BEIJING}`（北京时间，已写入 /etc/openwrt_release） |
+          | 本仓库源码 Commit | `${REPO_SHA}` |
 
           ### 保留内容
           - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
