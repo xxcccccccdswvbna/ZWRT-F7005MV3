@@ -948,7 +948,7 @@ jobs:
       - name: Verify image packages
         working-directory: ZWRT
         run: |
-          man=$(find bin/targets -name '*.manifest' | head -1)
+          man=$(find bin/targets -type f -name '*.manifest' ! -path '*/packages/*' | sort | head -1)
           echo "manifest: $man"
           test -f "$man" || { echo "::error::没找到 manifest"; exit 1; }
           for p in \
