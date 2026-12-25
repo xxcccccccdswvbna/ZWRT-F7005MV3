@@ -1046,7 +1046,7 @@ jobs:
           - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
           - ShellCrash 官方安装脚本（\`shellcrash-install\`）；只内置安装脚本，不打包 ShellCrash 运行文件、Mihomo / Sing-box 核心或规则库，首次安装时再从官方源下载。
           - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
-- nlbwmon 流量统计核心、LuCI 管理界面及简体中文翻译。
+          - nlbwmon 流量统计核心、LuCI 管理界面及简体中文翻译。
 
           不打包 Prism / FlowProxy / dae、ShellCrash 代理内核、规则库、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 安装脚本已内置，执行 \`shellcrash-install\` 后按提示安装；代理内核仍由用户自行下载。
 
