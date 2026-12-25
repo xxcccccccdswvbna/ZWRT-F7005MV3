@@ -205,9 +205,13 @@ jobs:
           BUILD_TIME_BEIJING=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
           BUILD_DATE=$(date -u +%Y%m%d)
           REPO_SHA="${GITHUB_SHA}"
+          REPO_SHORT_SHA="${GITHUB_SHA:0:7}"
+          # 固件版本号必须随每次本仓库构建递增；不能只使用上游 SHA，
+          # 否则仅删插件而上游不变时，光猫会把新旧固件识别成同一版本。
+          FW_REVISION="r1+${GITHUB_RUN_NUMBER}-${REPO_SHORT_SHA}"
           TAG="$CUSTOM_TAG"
           if [ -z "$TAG" ]; then
-            TAG="zwrt-F7005MV3-pluscn-1.0-${BUILD_DATE}-${UPSTREAM_SHA}"
+            TAG="zwrt-F7005MV3-pluscn-1.0-${BUILD_DATE}-r${GITHUB_RUN_NUMBER}-${REPO_SHORT_SHA}"
           fi
 
           {
@@ -215,6 +219,8 @@ jobs:
             echo "BUILD_TIME_BEIJING=$BUILD_TIME_BEIJING"
             echo "BUILD_DATE=$BUILD_DATE"
             echo "REPO_SHA=$REPO_SHA"
+            echo "REPO_SHORT_SHA=$REPO_SHORT_SHA"
+            echo "FW_REVISION=$FW_REVISION"
             echo "RELEASE_TAG=$TAG"
           } >> "$GITHUB_ENV"
 
@@ -222,10 +228,10 @@ jobs:
           cat > files/etc/openwrt_release <<EOF
           DISTRIB_ID='ZWRT'
           DISTRIB_RELEASE='25.12-SNAPSHOT'
-          DISTRIB_REVISION='r0-${UPSTREAM_SHA}'
+          DISTRIB_REVISION='${FW_REVISION}'
           DISTRIB_TARGET='zte/zx279133'
           DISTRIB_ARCH='aarch64_cortex-a53'
-          DISTRIB_DESCRIPTION='ZWRT F7005MV3 PlusCN 1.0 r0-${UPSTREAM_SHA} | Build: ${BUILD_TIME_BEIJING} Beijing | ${TAG}'
+          DISTRIB_DESCRIPTION='ZWRT F7005MV3 PlusCN 1.0 ${FW_REVISION} | Build: ${BUILD_TIME_BEIJING} Beijing | ${TAG}'
           DISTRIB_TAINTS='no-all'
           DISTRIB_BUILD_DATE='${BUILD_EPOCH}'
           DISTRIB_BUILD_TIME='${BUILD_TIME_BEIJING} Beijing'
@@ -236,7 +242,7 @@ jobs:
 
           echo "=== Embedded firmware identity ==="
           cat files/etc/openwrt_release
-          grep -q "DISTRIB_REVISION='r0-${UPSTREAM_SHA}'" files/etc/openwrt_release
+          grep -q "DISTRIB_REVISION='${FW_REVISION}'" files/etc/openwrt_release
           grep -q "DISTRIB_BUILD_DATE='${BUILD_EPOCH}'" files/etc/openwrt_release
           grep -q "DISTRIB_BUILD_ID='${TAG}'" files/etc/openwrt_release
 
