@@ -12,21 +12,26 @@
 - 猫饭主题与首页面板：`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`。
 - LuCI 简体中文界面及现有设备管理功能。
 
-**只额外加入以下服务与管理工具：**
+**当前固件实际集成以下服务与管理工具：**
 - **Mosquitto MQTT**：Broker、客户端工具、LuCI 管理页和简体中文翻译。
 - **AdGuard Home**：核心程序、LuCI 管理页和简体中文翻译。
 - **UPnP**：`miniupnpd-nftables` 后端、LuCI 管理页和简体中文翻译。
 - **ShellCrash**：只把官方安装脚本集成进固件，提供 `shellcrash-install` 安装入口；不打包 ShellCrash 运行文件、Mihomo / Sing-box 代理内核及 GeoIP / GeoSite 规则库，首次安装或使用时由用户自行下载，避免明显增加固件体积。
 
-不额外打包 Lucky、Tailscale、nlbwmon、MosDNS、Prism、FlowProxy、dae、Lumen、ZeroTier、WireGuard、WoL 监控、ZTE IPTV 插件套件及 USB 4G/5G 拨号组件。Lucky 已覆盖的 DDNS、反向代理、端口转发、证书等功能不再重复堆叠独立插件。ShellCrash 仅预置安装脚本，代理内核与规则由用户自行下载。
+**明确移除 / 不编译：** Lucky、Tailscale、nlbwmon 流量统计、MosDNS（含 GeoIP / GeoSite 规则包），以及 Prism、FlowProxy、dae、Lumen、ZeroTier、WireGuard、WoL 监控、ZTE IPTV 插件套件和 USB 4G/5G 拨号组件。Lucky、Tailscale、nlbwmon 与 MosDNS 曾纳入测试构建，但经实际使用确认当前版本没有保留价值，因此已从源码拉取、编译配置和镜像验收目标中移除；最终镜像验收也会反向检查这些组件不得出现。
 
-## 新增工具说明
+## 集成组件说明
 
-| 工具 | 固件集成内容 | 运行与下载策略 |
+| 组件 | 固件集成内容 | 默认行为 / 说明 |
 |---|---|---|
-| ShellCrash | 仅官方安装脚本，命令为 `shellcrash-install` | Mihomo / Sing-box 核心、ShellCrash 运行文件及规则库不随固件打包，安装后自行下载 |
+| 猫饭主题与首页面板 | 主题、LuCI 首页应用、后端数据服务及 STUN 组件 | 保留现有首页与设备状态展示 |
+| Mosquitto | MQTT Broker、客户端工具、LuCI 管理页及简体中文 | 按需配置监听、认证与启动策略 |
+| AdGuard Home | 官方核心 v1.0.2、LuCI 管理页及简体中文 | 默认关闭，不接管 dnsmasq，不占用 53 端口 |
+| UPnP | miniupnpd nftables 后端、LuCI 管理页及简体中文 | 默认关闭 |
+| ShellCrash | 仅官方安装脚本，命令为 `shellcrash-install` | 不预装运行文件、Mihomo / Sing-box 核心及 GeoIP / GeoSite 规则库；使用时按提示自行下载 |
+| Home Assistant 接入依赖 | `uhttpd-mod-ubus`、`rpcd-mod-file` | 提供 Ubus HTTP 接入及文件读取基础能力，不额外引入独立 HA 服务 |
 
-以上组件会随 PlusCN 固件一起构建。README 中列出的集成内容表示工作流已配置打包，不代表已经完成真机功能验证；实际可用性以对应构建成功、软件包清单和刷机后的检查为准。
+以上为当前 PlusCN 1.0 的目标集成清单。README 中列出的内容表示工作流配置目标，不代表已经完成真机功能验证；实际结果以对应 Actions 构建、最终固件 manifest 和刷机检查为准。
 
 ## DNS 与服务默认行为
 
