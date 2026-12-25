@@ -956,22 +956,20 @@ jobs:
         working-directory: ZWRT
         run: |
           set -eu
-          # FW_REVISION 在 Stamp firmware identity 步骤写入 GITHUB_ENV；
-          # 直接用同一版本号命名 fwupdate 资产，避免误读 build_dir 中的旧 staging 文件。
-          test -n "$FW_REVISION" || { echo "::error::FW_REVISION 未生成"; exit 1; }
-          SYSUPGRADE_FILES=$(find bin/targets -type f -name '*sysupgrade.bin' -print)
-          test -n "$SYSUPGRADE_FILES" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
-          SYSUPGRADE_COUNT=$(printf '%s\n' "$SYSUPGRADE_FILES" | wc -l)
-          test "$SYSUPGRADE_COUNT" -eq 1 || {
-            echo "::error::sysupgrade 镜像数量不是 1：$SYSUPGRADE_COUNT"
-            printf '%s\n' "$SYSUPGRADE_FILES"
+          # 只从最终 root-* 根文件系统读取版本，避开 build_dir 中的 package staging 旧版本。
+          RELEASE_FILES=$(find build_dir/target-*/root-* -type f -path '*/etc/openwrt_release' -print 2>/dev/null)
+          test -n "$RELEASE_FILES" || { echo "::error::找不到最终 root-* 中的 /etc/openwrt_release"; exit 1; }
+          RELEASE_COUNT=$(printf '%s\n' "$RELEASE_FILES" | wc -l)
+          test "$RELEASE_COUNT" -eq 1 || {
+            echo "::error::最终 root-* 版本文件数量不是 1：$RELEASE_COUNT"
+            printf '%s\n' "$RELEASE_FILES"
             exit 1
           }
-          SYSUPGRADE=$(printf '%s\n' "$SYSUPGRADE_FILES")
-          cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$FW_REVISION.bin"
-          sha256sum "../out/f7005mv3-sysupgrade-$FW_REVISION.bin"
-          echo "✓ 已生成 fwupdate 升级资产：f7005mv3-sysupgrade-$FW_REVISION.bin"
-
+          RELEASE_FILE=$(printf '%s\n' "$RELEASE_FILES")
+          REV=$(awk -F"'" '/^DISTRIB_REVISION=/{print $2; exit}' "$RELEASE_FILE")
+          echo "最终根文件系统：$RELEASE_FILE"
+          echo "DISTRIB_REVISION=$REV"
+          if ! printf '%s\n' "$REV" | grep -Eq '^r[0-9]+\+[0-9]+-[0-9a-f]+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
@@ -1090,15 +1088,22 @@ jobs:
             printf '%s\n' "- Release: ${RELEASE_TAG:-（未发布）}"
           } >> "$GITHUB_STEP_SUMMARY"
 ; then
-            echo "::error::DISTRIB_REVISION 不符合 fwupdate 识别格式：$REV"
+            echo "::error::DISTRIB_REVISION 不符合 PlusCN fwupdate 版本格式：$REV"
             cat "$RELEASE_FILE"
             exit 1
           fi
-          SYSUPGRADE=$(find bin/targets -type f -name '*sysupgrade.bin' | head -n 1)
-          test -n "$SYSUPGRADE" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
+          SYSUPGRADE_FILES=$(find bin/targets -type f -name '*sysupgrade.bin' -print)
+          test -n "$SYSUPGRADE_FILES" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
+          SYSUPGRADE_COUNT=$(printf '%s\n' "$SYSUPGRADE_FILES" | wc -l)
+          test "$SYSUPGRADE_COUNT" -eq 1 || {
+            echo "::error::sysupgrade 镜像数量不是 1：$SYSUPGRADE_COUNT"
+            printf '%s\n' "$SYSUPGRADE_FILES"
+            exit 1
+          }
+          SYSUPGRADE=$(printf '%s\n' "$SYSUPGRADE_FILES")
           cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$REV.bin"
           sha256sum "../out/f7005mv3-sysupgrade-$REV.bin"
-          echo "✓ 已生成并校验 fwupdate 升级资产：f7005mv3-sysupgrade-$REV.bin"
+          echo "✓ 已生成 fwupdate 可识别的唯一升级资产：f7005mv3-sysupgrade-$REV.bin"
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
