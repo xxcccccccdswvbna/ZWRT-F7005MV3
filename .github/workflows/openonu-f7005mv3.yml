@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build only ZTE F7005MV3 (Linux 7.4-rc6)
+    name: Build F7005MV3 + curated OpenONU baseline (Linux 7.4-rc6)
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -74,7 +74,26 @@ jobs:
             cat configs/zte.config
           } > .config
 
+          # Remove upstream extras that were previously excluded from the user's daily firmware.
+          for pkg in tailscale dae dae-geoip dae-geosite xray-core xray-tproxy v2ray-geoip v2ray-geosite \
+                     zte-audit luci-app-zte-audit zte-iptv-omcproxy zte-iptv-msd luci-app-zte-iptv \
+                     kmod-wireguard wireguard-tools luci-proto-wireguard qrencode \
+                     luci-app-samba4 samba4-server wsdd2 luci-app-hd-idle \
+                     kmod-usb3 kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras \
+                     usbutils block-mount mount-utils lsblk blkid kmod-fs-ext4 e2fsprogs \
+                     kmod-fs-ntfs3 kmod-fs-exfat kmod-fs-vfat luci-app-ttyd; do
+            sed -i -E "s/^CONFIG_PACKAGE_${pkg}=y/# CONFIG_PACKAGE_${pkg} is not set/" .config
+          done
+
           make defconfig
+
+          echo "=== User plugin compatibility inventory ==="
+          for needle in maofan mosquitto adguardhome fwupdate shellcrash rpcd-mod-file; do
+            echo "--- ${needle} ---"
+            find package -type f -name Makefile -print0 2>/dev/null | xargs -0 -r grep -il "${needle}" | head -30 || true
+          done
+          echo "=== Package candidates ==="
+          find package -maxdepth 5 \( -iname '*maofan*' -o -iname '*adguard*' -o -iname '*mosquitto*' -o -iname '*fwupdate*' -o -iname '*shellcrash*' \) -print 2>/dev/null | head -100 || true
 
           assert_cfg() {
             grep -q "^$1$" .config || {
@@ -161,7 +180,7 @@ jobs:
       - name: Upload experimental artifacts only (no Release)
         uses: actions/upload-artifact@v6
         with:
-          name: openonu-f7005mv3-linux-7.4-experimental
+          name: openonu-f7005mv3-linux-7.4-first-test
           path: release_out/*
           if-no-files-found: error
           retention-days: 14
