@@ -708,6 +708,11 @@ jobs:
           CONFIG_PACKAGE_miniupnpd-nftables=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+
+          # nlbwmon 网络流量统计：核心 + LuCI 管理界面 + 简体中文翻译
+          CONFIG_PACKAGE_nlbwmon=y
+          CONFIG_PACKAGE_luci-app-nlbwmon=y
+          CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn=y
           # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
           # CONFIG_PACKAGE_luci-app-prism is not set
           # CONFIG_PACKAGE_luci-app-lumen is not set
@@ -746,6 +751,9 @@ jobs:
               CONFIG_PACKAGE_miniupnpd-nftables \
               CONFIG_PACKAGE_luci-app-upnp \
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
+              CONFIG_PACKAGE_nlbwmon \
+              CONFIG_PACKAGE_luci-app-nlbwmon \
+              CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn \
               CONFIG_PACKAGE_kmod-nft-tproxy \
               CONFIG_PACKAGE_kmod-nft-socket \
               CONFIG_CCACHE \
@@ -799,6 +807,11 @@ jobs:
           CONFIG_PACKAGE_miniupnpd-nftables=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+
+          # nlbwmon 网络流量统计：核心 + LuCI 管理界面 + 简体中文翻译
+          CONFIG_PACKAGE_nlbwmon=y
+          CONFIG_PACKAGE_luci-app-nlbwmon=y
+          CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn=y
           CONFIG_PACKAGE_kmod-nft-tproxy=y
           CONFIG_PACKAGE_kmod-nft-socket=y
           # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
@@ -893,6 +906,7 @@ jobs:
             mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
             miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
+            nlbwmon luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
             curl \
             kmod-nft-tproxy kmod-nf-tproxy kmod-nft-socket \
             fwupdate luci-app-fwupdate
@@ -918,7 +932,6 @@ jobs:
           for p in \
             lucky luci-app-lucky luci-i18n-lucky-zh-cn \
             tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-            nlbwmon luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
             mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn \
             v2ray-geoip v2ray-geosite geo2txt
           do
@@ -1033,6 +1046,7 @@ jobs:
           - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
           - ShellCrash 官方安装脚本（\`shellcrash-install\`）；只内置安装脚本，不打包 ShellCrash 运行文件、Mihomo / Sing-box 核心或规则库，首次安装时再从官方源下载。
           - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
+- nlbwmon 流量统计核心、LuCI 管理界面及简体中文翻译。
 
           不打包 Prism / FlowProxy / dae、ShellCrash 代理内核、规则库、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 安装脚本已内置，执行 \`shellcrash-install\` 后按提示安装；代理内核仍由用户自行下载。
 
