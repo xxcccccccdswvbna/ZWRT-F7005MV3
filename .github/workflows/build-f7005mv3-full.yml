@@ -1,6 +1,6 @@
 name: Build ZWRT F7005MV3 PlusCN 1.0
 
-# PlusCN 1.0：唯一正式构建版本。保留 ZWRT 底层适配与猫饭面板，增加 DNS / MQTT / UPnP / Home Assistant Ubus 依赖。
+# PlusCN 1.0：唯一正式构建版本。保留 ZWRT 底层适配与猫饭面板，增加 MQTT / AdGuard Home / UPnP / Home Assistant Ubus 依赖。
 # 只在 pluscn-1.0 分支维护；不改动 full 分支。
 # 上游源码始终跟随 fxfall/ZWRT 的 next 分支，构建日志记录实际 SHA。
 
@@ -245,14 +245,10 @@ jobs:
           # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
           git clone --depth 1 --branch main https://github.com/huladabang/luci-theme-maofan.git src-maofan
           git clone --depth 1 --branch main https://github.com/MinimaxFlora/luci-app-adguardhome.git src-adguardhome
-          git clone --depth 1 --branch v5 https://github.com/sbwml/luci-app-mosdns.git src-mosdns
-          git clone --depth 1 --branch main https://github.com/gdy666/luci-app-lucky.git src-lucky
           git clone --depth 1 --branch dev https://github.com/juewuy/ShellCrash.git src-shellcrash
 
           mkdir -p ZWRT/package/zthird
 
-          # Lucky：核心 + LuCI + 简体中文；只使用标准 arm64 核心，不打包 Wanji 全能版。
-          cp -a src-lucky/lucky src-lucky/luci-app-lucky ZWRT/package/zthird/
           # ShellCrash：只把官方安装脚本放入固件；ShellCrash.tar.gz、Mihomo/Sing-box 核心和规则库均不打包。
           install -d ZWRT/files/usr/bin
           install -m 0755 src-shellcrash/install_en.sh ZWRT/files/usr/bin/shellcrash-install
@@ -365,16 +361,6 @@ jobs:
           grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
           grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
 
-          # MosDNS v5：核心、LuCI、geo2txt 一起加入；v2ray-geoip/geosite 继续使用当前 pinned packages feed。
-          for p in mosdns luci-app-mosdns geo2txt; do
-            cp -a "src-mosdns/$p" "ZWRT/package/zthird/$p"
-          done
-          # 默认关闭 DNS 重定向，服务本身也保持 enabled=0。
-          sed -i "s/option redirect '1'/option redirect '0'/" \
-                 ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
-          grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
-          grep -q "option redirect '0'" ZWRT/package/zthird/luci-app-mosdns/root/etc/config/mosdns
-
           # 原生在线升级：把 Releases 检查源指向用户自己的固件仓库。
           # fwupdate 每日检查一次；首页提醒并提供人工确认的下载、校验和刷写流程。
           install -d ZWRT/files/etc/uci-defaults
@@ -415,8 +401,6 @@ jobs:
           {
             echo "MAOFAN_SHA=$(git -C src-maofan rev-parse --short=7 HEAD)"
             echo "ADGUARDHOME_SHA=$(git -C src-adguardhome rev-parse --short=7 HEAD)"
-            echo "MOSDNS_SHA=$(git -C src-mosdns rev-parse --short=7 HEAD)"
-            echo "LUCKY_SHA=$(git -C src-lucky rev-parse --short=7 HEAD)"
             echo "SHELLCRASH_SHA=$(git -C src-shellcrash rev-parse --short=7 HEAD)"
           } >> "$GITHUB_ENV"
 
@@ -594,9 +578,6 @@ jobs:
           print("✓ lowercase adguardhome init/config/defaults removed; LuCI service owns lifecycle")
           PY
 
-          # 用带中文翻译的第三方 LuCI app 替换 feeds 中同名旧包；MosDNS v5 替换 feed 内旧版核心。
-          rm -rf feeds/luci/applications/luci-app-adguardhome
-          rm -rf feeds/packages/net/mosdns
           ./scripts/feeds install -a
 
           # Mosquitto 2.0.23 在上游源包静默重发布后更换了文件名/哈希；
@@ -711,28 +692,9 @@ jobs:
           CONFIG_PACKAGE_luci-app-adguardhome=y
           CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
 
-          # MosDNS v5：核心 + LuCI + 简体中文 + GeoIP/Geosite 数据
-          CONFIG_PACKAGE_mosdns=y
-          CONFIG_PACKAGE_luci-app-mosdns=y
-          CONFIG_PACKAGE_luci-i18n-mosdns-zh-cn=y
-          CONFIG_PACKAGE_v2ray-geoip=y
-          CONFIG_PACKAGE_v2ray-geosite=y
-          CONFIG_PACKAGE_geo2txt=y
-
-          # Lucky：轻量标准版核心 + LuCI + 简体中文（不选 Wanji 全能版）
-          CONFIG_PACKAGE_lucky=y
-          CONFIG_PACKAGE_luci-app-lucky=y
-          CONFIG_PACKAGE_luci-i18n-lucky-zh-cn=y
-          # Tailscale：AArch64 组网核心 + LuCI 社区管理页 + 简体中文；默认不启用服务
-          CONFIG_PACKAGE_tailscale=y
-          CONFIG_PACKAGE_luci-app-tailscale-community=y
-          CONFIG_PACKAGE_luci-i18n-tailscale-community-zh-cn=y
+          # ShellCrash 官方安装脚本需要 curl 下载运行文件；不预装代理内核/规则
           # ShellCrash 官方安装脚本需要 curl 下载运行文件；不预装代理内核/规则
           CONFIG_PACKAGE_curl=y
-          # nlbwmon：设备流量统计 + LuCI 中文页；默认不启用服务
-          CONFIG_PACKAGE_nlbwmon=y
-          CONFIG_PACKAGE_luci-app-nlbwmon=y
-          CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn=y
 
           # ShellCrash nftables TProxy：删除 Prism 后独立保留其原先自动引入的内核模块依赖
           CONFIG_PACKAGE_kmod-nft-tproxy=y
@@ -775,22 +737,8 @@ jobs:
               CONFIG_PACKAGE_adguardhome \
               CONFIG_PACKAGE_luci-app-adguardhome \
               CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn \
-              CONFIG_PACKAGE_mosdns \
-              CONFIG_PACKAGE_luci-app-mosdns \
-              CONFIG_PACKAGE_luci-i18n-mosdns-zh-cn \
-              CONFIG_PACKAGE_v2ray-geoip \
-              CONFIG_PACKAGE_v2ray-geosite \
-              CONFIG_PACKAGE_geo2txt \
-              CONFIG_PACKAGE_lucky \
-              CONFIG_PACKAGE_luci-app-lucky \
-              CONFIG_PACKAGE_luci-i18n-lucky-zh-cn \
-              CONFIG_PACKAGE_tailscale \
-              CONFIG_PACKAGE_luci-app-tailscale-community \
-              CONFIG_PACKAGE_luci-i18n-tailscale-community-zh-cn \
               CONFIG_PACKAGE_curl \
-              CONFIG_PACKAGE_nlbwmon \
-              CONFIG_PACKAGE_luci-app-nlbwmon \
-              CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn \
+              CONFIG_PACKAGE_curl \
               CONFIG_PACKAGE_miniupnpd-nftables \
               CONFIG_PACKAGE_luci-app-upnp \
               CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
@@ -843,22 +791,8 @@ jobs:
           CONFIG_PACKAGE_adguardhome=y
           CONFIG_PACKAGE_luci-app-adguardhome=y
           CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
-          CONFIG_PACKAGE_mosdns=y
-          CONFIG_PACKAGE_luci-app-mosdns=y
-          CONFIG_PACKAGE_luci-i18n-mosdns-zh-cn=y
-          CONFIG_PACKAGE_v2ray-geoip=y
-          CONFIG_PACKAGE_v2ray-geosite=y
-          CONFIG_PACKAGE_geo2txt=y
-          CONFIG_PACKAGE_lucky=y
-          CONFIG_PACKAGE_luci-app-lucky=y
-          CONFIG_PACKAGE_luci-i18n-lucky-zh-cn=y
-          CONFIG_PACKAGE_tailscale=y
-          CONFIG_PACKAGE_luci-app-tailscale-community=y
-          CONFIG_PACKAGE_luci-i18n-tailscale-community-zh-cn=y
           CONFIG_PACKAGE_curl=y
-          CONFIG_PACKAGE_nlbwmon=y
-          CONFIG_PACKAGE_luci-app-nlbwmon=y
-          CONFIG_PACKAGE_luci-i18n-nlbwmon-zh-cn=y
+          CONFIG_PACKAGE_curl=y
           CONFIG_PACKAGE_miniupnpd-nftables=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
@@ -955,12 +889,8 @@ jobs:
             luci-theme-maofan luci-app-maofan maofan-data maofan-stun luci-mod-dashboard \
             mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
             adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
-            mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn v2ray-geoip v2ray-geosite geo2txt \
             miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
-            lucky luci-app-lucky luci-i18n-lucky-zh-cn \
-            tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
             curl \
-            nlbwmon luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
             kmod-nft-tproxy kmod-nf-tproxy kmod-nft-socket \
             fwupdate luci-app-fwupdate
           do
@@ -980,6 +910,22 @@ jobs:
             grep -E '^adguardhome[[:space:]]' "$man" || true
             exit 1
           fi
+
+          # 反向验收：用户实测无用的组件不得进入最终固件镜像。
+          for p in \
+            lucky luci-app-lucky luci-i18n-lucky-zh-cn \
+            tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
+            nlbwmon luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
+            mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn \
+            v2ray-geoip v2ray-geosite geo2txt
+          do
+            if grep -qE "^${p} " "$man"; then
+              echo "::error::最终镜像意外包含已移除组件 $p"
+              exit 1
+            else
+              echo "OK   镜像未包含已移除组件 $p"
+            fi
+          done
 
           # 反向验收：四个明确排除的插件任何一个进入最终镜像，都必须让构建失败。
           for p in luci-app-prism luci-app-lumen luci-app-wolmon luci-app-flowproxy; do
@@ -1059,7 +1005,7 @@ jobs:
 
           ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
           NOTES=$(cat <<EOF
-          **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 MQTT、AdGuard Home、MosDNS v5 与 UPnP。
+          **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 MQTT、AdGuard Home 与 UPnP。
 
           | 项目 | 内容 |
           |---|---|
@@ -1079,11 +1025,7 @@ jobs:
           - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
           - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
           - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
-          - MosDNS v5、GeoIP / Geosite 数据与中文 LuCI 管理页；默认关闭服务及 DNS 重定向。
-          - Lucky 标准轻量版（Lucky 核心 + LuCI 中文管理页），不包含 Wanji 全能版。
           - ShellCrash 官方安装脚本（\`shellcrash-install\`）；只内置安装脚本，不打包 ShellCrash 运行文件、Mihomo / Sing-box 核心或规则库，首次安装时再从官方源下载。
-          - Tailscale AArch64 组网核心与中文 LuCI 社区管理页；服务默认不启用。
-          - nlbwmon 设备流量统计与中文 LuCI 管理页；服务默认不启用。
           - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
 
           不打包 Prism / FlowProxy / dae、ShellCrash 代理内核、规则库、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 安装脚本已内置，执行 \`shellcrash-install\` 后按提示安装；代理内核仍由用户自行下载。
@@ -1136,12 +1078,9 @@ jobs:
             printf '%s\n' "- 设备: ${DEVICE}"
             printf '%s\n' "- 主题: luci-theme-maofan"
             printf '%s\n' "- MQTT: Mosquitto + LuCI 中文页"
-            printf '%s\n' "- DNS: AdGuard Home + MosDNS v5（默认不接管 DNS）"
+            printf '%s\n' "- DNS: AdGuard Home（默认不接管 DNS）"
             printf '%s\n' "- UPnP: miniupnpd nftables（默认关闭）"
-            printf '%s\n' "- Lucky: 标准轻量版核心 + LuCI 中文页"
             printf '%s\n' "- ShellCrash: 仅内置官方安装脚本，内核/规则需自行下载"
-            printf '%s\n' "- Tailscale: AArch64 核心 + LuCI 中文页（默认不启用）"
-            printf '%s\n' "- nlbwmon: 设备流量统计 + LuCI 中文页（默认不启用）"
             printf '%s\n' "- 结果: ${{ job.status }}"
             printf '%s\n' "- 产物数: ${IMAGE_COUNT:-0}"
             printf '%s\n' "- Release: ${RELEASE_TAG:-（未发布）}"
