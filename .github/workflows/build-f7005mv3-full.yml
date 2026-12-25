@@ -956,11 +956,141 @@ jobs:
         working-directory: ZWRT
         run: |
           set -eu
-          RELEASE_FILE=$(find build_dir/target-* -path '*/etc/openwrt_release' -type f | head -n 1)
-          test -n "$RELEASE_FILE" || { echo "::error::找不到构建根文件系统的 /etc/openwrt_release"; exit 1; }
+          # 只读取最终目标根文件系统 root-*，不能在整个 build_dir 中随便取第一个；
+          # build_dir 里还存在 package staging 等多个同名 openwrt_release，可能带着上游旧版本。
+          RELEASE_FILES=$(find build_dir/target-*/root-* -type f -path '*/etc/openwrt_release' -print 2>/dev/null)
+          test -n "$RELEASE_FILES" || { echo "::error::找不到最终 root-* 中的 /etc/openwrt_release"; exit 1; }
+          printf '%s\n' "$RELEASE_FILES"
+          RELEASE_FILE=$(printf '%s\n' "$RELEASE_FILES" | head -n 1)
           REV=$(awk -F"'" '/^DISTRIB_REVISION=/{print $2; exit}' "$RELEASE_FILE")
+          echo "最终根文件系统：$RELEASE_FILE"
           echo "DISTRIB_REVISION=$REV"
-          if ! printf '%s\n' "$REV" | grep -Eq '^r[0-9]+(\+[0-9]+)?-[0-9a-f]+$'; then
+          echo "期望 FW_REVISION=$FW_REVISION"
+          if [ "$REV" != "$FW_REVISION" ]; then
+            echo "::error::最终固件版本号未写入成功：实际=$REV，期望=$FW_REVISION"
+            cat "$RELEASE_FILE"
+            exit 1
+          fi
+          if ! printf '%s\n' "$REV" | grep -Eq '^r[0-9]+(\+[0-9]+)?-[0-9a-f]+
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-${{ env.DEVICE_LABEL }}-${{ env.VARIANT }}-${{ env.UPSTREAM_SHA }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: |
+            ZWRT/build.log
+            ZWRT/defconfig.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CUSTOM_TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          # 防止较早排队的旧构建在新提交之后发布过期固件。
+          CURRENT_SHA=$(gh api "repos/${REPO}/commits/${GITHUB_REF_NAME}" --jq '.sha')
+          if [ "$CURRENT_SHA" != "$GITHUB_SHA" ]; then
+            echo "::warning::分支已有更新提交，当前旧构建不发布 Release"
+            exit 0
+          fi
+          TAG="${RELEASE_TAG}"
+          test -n "$TAG" || { echo "::error::固件镜像中未生成 RELEASE_TAG"; exit 1; }
+
+          ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
+          NOTES=$(cat <<EOF
+          **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 MQTT、AdGuard Home 与 UPnP。
+
+          | 项目 | 内容 |
+          |---|---|
+          | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) \`${UPSTREAM_FULL_SHA}\` |
+          | 设备 | \`${DEVICE}\`（ZTE ZXHN F7005MV3） |
+          | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
+
+          | 镜像版本 | `${RELEASE_TAG}` |
+          | 镜像构建时间 | `${BUILD_TIME_BEIJING}`（北京时间，已写入 /etc/openwrt_release） |
+          | 本仓库源码 Commit | `${REPO_SHA}` |
+
+          ### 保留内容
+          - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
+          - 猫饭主题与首页面板（\`luci-theme-maofan\`、\`luci-app-maofan\`、\`maofan-data\`、\`maofan-stun\`）。
+
+          ### PlusCN 增加
+          - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
+          - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
+          - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
+          - ShellCrash 官方安装脚本（\`shellcrash-install\`）；只内置安装脚本，不打包 ShellCrash 运行文件、Mihomo / Sing-box 核心或规则库，首次安装时再从官方源下载。
+          - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
+
+          不打包 Prism / FlowProxy / dae、ShellCrash 代理内核、规则库、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 安装脚本已内置，执行 \`shellcrash-install\` 后按提示安装；代理内核仍由用户自行下载。
+
+          ### 产物
+          ${ASSETS}
+
+          \`*sysupgrade.bin\` 用于网页升级，\`*initramfs.itb\` 用于 TTL/TFTP 内存引导。
+          刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
+          EOF
+          )
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "release $TAG 已存在，覆盖资产"
+            gh release upload "$TAG" out/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" out/* --repo "$REPO" \
+              --title "ZWRT ${DEVICE_LABEL} ${VARIANT} ${TAG}" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA"
+          fi
+          echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep newest 3 PlusCN releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # 仅清理 PlusCN 自己的 tag，绝不触碰 full / plus / plain 版本。
+          prefix="zwrt-${DEVICE_LABEL}-${VARIANT}-"
+          gh api --paginate "repos/${REPO}/releases?per_page=100" \
+            --jq '.[].tag_name' \
+            | awk -v prefix="${prefix}" 'index($0, prefix) == 1' \
+            | sort \
+            | head -n -3 \
+            | while read -r tag; do
+                echo "删除旧 PlusCN Release: $tag"
+                gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes
+              done
+          echo "PlusCN 清理完成：仅保留最新 3 份"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            printf '%s\n' "### ZWRT ${DEVICE_LABEL} / ${VARIANT}"
+            printf '%s\n' ""
+            printf '%s\n' "- 上游: ${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}"
+            printf '%s\n' "- 设备: ${DEVICE}"
+            printf '%s\n' "- 主题: luci-theme-maofan"
+            printf '%s\n' "- MQTT: Mosquitto + LuCI 中文页"
+            printf '%s\n' "- DNS: AdGuard Home（默认不接管 DNS）"
+            printf '%s\n' "- UPnP: miniupnpd nftables（默认关闭）"
+            printf '%s\n' "- ShellCrash: 仅内置官方安装脚本，内核/规则需自行下载"
+            printf '%s\n' "- 结果: ${{ job.status }}"
+            printf '%s\n' "- 产物数: ${IMAGE_COUNT:-0}"
+            printf '%s\n' "- Release: ${RELEASE_TAG:-（未发布）}"
+          } >> "$GITHUB_STEP_SUMMARY"
+; then
             echo "::error::DISTRIB_REVISION 不符合 fwupdate 识别格式：$REV"
             cat "$RELEASE_FILE"
             exit 1
@@ -969,7 +1099,7 @@ jobs:
           test -n "$SYSUPGRADE" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
           cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$REV.bin"
           sha256sum "../out/f7005mv3-sysupgrade-$REV.bin"
-          echo "✓ 已生成 fwupdate 可识别的唯一升级资产：f7005mv3-sysupgrade-$REV.bin"
+          echo "✓ 已生成并校验 fwupdate 升级资产：f7005mv3-sysupgrade-$REV.bin"
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
