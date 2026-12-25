@@ -956,7 +956,7 @@ jobs:
         working-directory: ZWRT
         run: |
           set -eu
-          # 只从最终 root-* 根文件系统读取版本，避开 build_dir 中的 package staging 旧版本。
+          # 只从最终 root-* 根文件系统读取版本，避免误读 package staging 中的旧版本。
           RELEASE_FILES=$(find build_dir/target-*/root-* -type f -path '*/etc/openwrt_release' -print 2>/dev/null)
           test -n "$RELEASE_FILES" || { echo "::error::找不到最终 root-* 中的 /etc/openwrt_release"; exit 1; }
           RELEASE_COUNT=$(printf '%s\n' "$RELEASE_FILES" | wc -l)
@@ -969,7 +969,22 @@ jobs:
           REV=$(awk -F"'" '/^DISTRIB_REVISION=/{print $2; exit}' "$RELEASE_FILE")
           echo "最终根文件系统：$RELEASE_FILE"
           echo "DISTRIB_REVISION=$REV"
-          if ! printf '%s\n' "$REV" | grep -Eq '^r[0-9]+\+[0-9]+-[0-9a-f]+
+          case "$REV" in
+            r1+*) ;;
+            *) echo "::error::DISTRIB_REVISION 格式错误：$REV"; cat "$RELEASE_FILE"; exit 1 ;;
+          esac
+          SYSUPGRADE_FILES=$(find bin/targets -type f -name '*sysupgrade.bin' -print)
+          test -n "$SYSUPGRADE_FILES" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
+          SYSUPGRADE_COUNT=$(printf '%s\n' "$SYSUPGRADE_FILES" | wc -l)
+          test "$SYSUPGRADE_COUNT" -eq 1 || {
+            echo "::error::sysupgrade 镜像数量不是 1：$SYSUPGRADE_COUNT"
+            printf '%s\n' "$SYSUPGRADE_FILES"
+            exit 1
+          }
+          SYSUPGRADE=$(printf '%s\n' "$SYSUPGRADE_FILES")
+          cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$REV.bin"
+          sha256sum "../out/f7005mv3-sysupgrade-$REV.bin"
+          echo "✓ 已生成 fwupdate 可识别的唯一升级资产：f7005mv3-sysupgrade-$REV.bin"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
