@@ -953,6 +953,7 @@ jobs:
           echo "IMAGE_COUNT=$(find ../out -type f | wc -l)" >> "$GITHUB_ENV"
 
       - name: Prepare native online-upgrade asset
+        # 版本一致性检查：不通过则禁止发布在线升级资产。
         working-directory: ZWRT
         run: |
           set -eu
