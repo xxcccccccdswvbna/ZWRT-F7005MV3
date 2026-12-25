@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build F7005MV3 + curated OpenONU baseline (Linux 7.4-rc6)
+    name: Build F7005MV3 + PlusCN packages (Linux 7.4-rc6)
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -61,6 +61,58 @@ jobs:
           ./scripts/feeds update -i
           ./scripts/feeds install -a
 
+      - name: Import PlusCN packages and user scripts
+        run: |
+          set -eu
+          git clone --depth 1 --branch main https://github.com/huladabang/luci-theme-maofan.git src-maofan
+          git clone --depth 1 --branch main https://github.com/MinimaxFlora/luci-app-adguardhome.git src-adguardhome
+          git clone --depth 1 --branch dev https://github.com/juewuy/ShellCrash.git src-shellcrash
+          git clone --depth 1 --branch next https://github.com/fxfall/ZWRT.git src-zwrt
+
+          mkdir -p openonu-src/package/zthird
+          for p in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+            test -f "src-maofan/packages/$p/Makefile"
+            cp -a "src-maofan/packages/$p" "openonu-src/package/zthird/$p"
+          done
+
+          cp -a src-adguardhome openonu-src/package/zthird/luci-app-adguardhome
+          rm -rf openonu-src/package/zthird/luci-app-adguardhome/.git \
+                 openonu-src/package/zthird/luci-app-adguardhome/.github \
+                 openonu-src/package/zthird/luci-app-adguardhome/docs
+
+          # fwupdate 两个包取自 ZWRT next；不覆盖 OpenONU 的 target / 内核代码。
+          for p in fwupdate luci-app-fwupdate; do
+            test -f "src-zwrt/package/utils/$p/Makefile"
+            cp -a "src-zwrt/package/utils/$p" "openonu-src/package/zthird/$p"
+          done
+
+          # ShellCrash 只内置官方安装脚本，不预装代理核心和规则库。
+          install -d openonu-src/files/usr/bin
+          install -m 0755 src-shellcrash/install_en.sh openonu-src/files/usr/bin/shellcrash-install
+
+          # AdGuard Home 默认关闭且不接管 DNS。
+          sed -i "s/option redirect 'dnsmasq-upstream'/option redirect 'none'/" \
+            openonu-src/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          grep -q "option enabled '0'" openonu-src/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+          grep -q "option redirect 'none'" openonu-src/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+
+          # fwupdate 默认检查用户自己的 PlusCN Release 源。
+          install -d openonu-src/files/etc/uci-defaults
+          cat > openonu-src/files/etc/uci-defaults/98-fwupdate <<'EOF'
+          #!/bin/sh
+          uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
+          uci -q set fwupdate.main.release_prefix='zwrt-F7005MV3-pluscn-1.0-'
+          uci -q set fwupdate.main.auto_check='1'
+          uci -q commit fwupdate
+          exit 0
+          EOF
+          chmod 0755 openonu-src/files/etc/uci-defaults/98-fwupdate
+
+          echo "Imported packages:"
+          find openonu-src/package/zthird -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort
+          test -x openonu-src/files/usr/bin/shellcrash-install
+          echo "ShellCrash installer staged"
+
       - name: Configure only ZTE F7005MV3
         working-directory: openonu-src
         run: |
@@ -72,6 +124,32 @@ jobs:
             echo "CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_zte_f7005mv3=y"
             echo 'CONFIG_TARGET_DEVICE_PACKAGES_zte_zx279133_DEVICE_zte_f7005mv3=""'
             cat configs/zte.config
+            cat <<'PLUSCN_CONFIG'
+          # PlusCN personal firmware packages: retain existing daily-use features.
+          CONFIG_PACKAGE_luci-theme-maofan=y
+          CONFIG_PACKAGE_luci-app-maofan=y
+          CONFIG_PACKAGE_maofan-data=y
+          CONFIG_PACKAGE_maofan-stun=y
+          CONFIG_PACKAGE_ucode-mod-socket=y
+          CONFIG_PACKAGE_luci-mod-dashboard=y
+          CONFIG_PACKAGE_fwupdate=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
+          CONFIG_PACKAGE_uhttpd-mod-ubus=y
+          CONFIG_PACKAGE_rpcd-mod-file=y
+          CONFIG_PACKAGE_mosquitto-ssl=y
+          CONFIG_PACKAGE_mosquitto-client-ssl=y
+          CONFIG_PACKAGE_luci-app-mosquitto=y
+          CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
+          CONFIG_PACKAGE_adguardhome=y
+          CONFIG_PACKAGE_luci-app-adguardhome=y
+          CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-nft-socket=y
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+          PLUSCN_CONFIG
           } > .config
 
           # Remove upstream extras that were previously excluded from the user's daily firmware.
@@ -112,6 +190,20 @@ jobs:
           assert_cfg 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y'
           assert_cfg 'CONFIG_TARGET_ROOTFS_SQUASHFS=y'
           assert_cfg 'CONFIG_PACKAGE_luci-theme-openonu=y'
+          for sym in \
+            CONFIG_PACKAGE_luci-theme-maofan CONFIG_PACKAGE_luci-app-maofan \
+            CONFIG_PACKAGE_maofan-data CONFIG_PACKAGE_maofan-stun \
+            CONFIG_PACKAGE_luci-mod-dashboard CONFIG_PACKAGE_fwupdate \
+            CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_uhttpd-mod-ubus \
+            CONFIG_PACKAGE_rpcd-mod-file CONFIG_PACKAGE_mosquitto-ssl \
+            CONFIG_PACKAGE_mosquitto-client-ssl CONFIG_PACKAGE_luci-app-mosquitto \
+            CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn CONFIG_PACKAGE_adguardhome \
+            CONFIG_PACKAGE_luci-app-adguardhome CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn \
+            CONFIG_PACKAGE_miniupnpd-nftables CONFIG_PACKAGE_luci-app-upnp \
+            CONFIG_PACKAGE_luci-i18n-upnp-zh-cn CONFIG_PACKAGE_kmod-nft-tproxy \
+            CONFIG_PACKAGE_kmod-nft-socket; do
+            assert_cfg "${sym}=y"
+          done
 
           PROFILE_COUNT=$(grep -c '^CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_.*=y$' .config || true)
           test "$PROFILE_COUNT" -eq 1
@@ -180,7 +272,7 @@ jobs:
       - name: Upload experimental artifacts only (no Release)
         uses: actions/upload-artifact@v6
         with:
-          name: openonu-f7005mv3-linux-7.4-first-test
+          name: openonu-f7005mv3-pluscn-test
           path: release_out/*
           if-no-files-found: error
           retention-days: 14
