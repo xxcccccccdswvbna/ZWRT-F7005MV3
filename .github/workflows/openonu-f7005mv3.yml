@@ -269,7 +269,7 @@ jobs:
           cat BUILD-INFO.txt
           cat SHA256SUMS.txt
 
-            - name: Upload OpenONU build artifacts for traceability
+      - name: Upload OpenONU build artifacts for traceability
         uses: actions/upload-artifact@v6
         with:
           name: openonu-f7005mv3-linux-7.4
