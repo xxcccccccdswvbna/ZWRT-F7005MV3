@@ -2,6 +2,24 @@
 
 本 README 对应 Fork 的 `pluscn-1.0` 定制分支。原始 `full` 分支保持独立，不在本分支修改。
 
+## 固件项目选择（同一仓库，两套独立固件）
+
+本仓库同时维护两套面向 ZTE ZXHN F7005MV3（ZX279133）的固件。它们是并列项目，不是同一固件的正式版与测试版；分支、构建流程、Release Tag 和固件更新检测前缀彼此独立。
+
+| 项目 | 分支 | Release Tag 前缀 | 适用说明 |
+|---|---|---|---|
+| **PlusCN 1.0** | `pluscn-1.0` | `zwrt-F7005MV3-pluscn-1.0-` | 基于 ZWRT 上游的现有定制固件 |
+| **OpenONU Linux 7.4** | `experiment/openonu-7.4-f7005mv3` | `openonu-F7005MV3-linux-7.4-` | 基于 OpenONU Linux 7.4 的独立构建项目 |
+
+### 下载与更新
+
+- 已公开版本统一显示在本仓库的 [Releases 页面](https://github.com/xxcccccccdswvbna/ZWRT-F7005MV3/releases)。请先确认 Release 标题中的项目名称，再下载对应固件。
+- 两套固件使用不同的 Release Tag 前缀；固件内置的 `fwupdate` 按各自前缀筛选更新，不应跨项目提示更新。
+- 每套固件只由自己的分支工作流构建和发布。修改或发布其中一套，不应覆盖另一套的 Release。
+- OpenONU 7.4 与 PlusCN 1.0 的内核及底层实现不同，刷机前必须确认型号、分区和升级路径；不要把一套固件的升级包用于另一套固件。
+
+首次公开发布及后续更新状态以 Releases 页面和对应 Actions 构建结果为准。
+
 ## 定制目标
 
 基于上游 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)，为 ZTE ZXHN F7005MV3 构建精简自用固件。
