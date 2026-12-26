@@ -1,1 +1,1 @@
-Publish verified Run #12 OpenONU firmware with the exact PlusCN 1.0 GITHUB_TOKEN release flow; no rebuild.
+Publish verified Run #12 firmware using PlusCN's GITHUB_TOKEN gh release create flow; no rebuild; corrected command.
