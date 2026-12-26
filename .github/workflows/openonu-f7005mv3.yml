@@ -346,6 +346,6 @@ jobs:
             gh release create "$TAG" release_out/* --repo "$REPO" \
               --title "OpenONU Linux 7.4 - F7005MV3 - ${{ steps.release_meta.outputs.date }}" \
               --notes "$NOTES" \
-              --target "$GITHUB_SHA" \
+              --target "$GITHUB_SHA"
           fi
           echo "https://github.com/${REPO}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
