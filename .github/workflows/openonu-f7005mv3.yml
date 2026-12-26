@@ -60,12 +60,8 @@ jobs:
           from pathlib import Path
           p = Path("scripts/patch-feeds.py")
           s = p.read_text(encoding="utf-8")
-          old = '''        marker="th dport ([0-9]+).* dnat ip to",
-        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
-        new="th dport ([0-9]+).* dnat ip to ([0-9.]+):([0-9]+)",'''
-          new = '''        marker="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to",
-        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
-        new="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to ([0-9.]+):([0-9]+)",'''
+          old = '        marker="th dport ([0-9]+).* dnat ip to",\\n        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",\\n        new="th dport ([0-9]+).* dnat ip to ([0-9.]+):([0-9]+)",'
+          new = '        marker="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to",\\n        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",\\n        new="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to ([0-9.]+):([0-9]+)",'
           if new in s:
               print("UPnP patch compatibility already applied")
           elif old in s:
