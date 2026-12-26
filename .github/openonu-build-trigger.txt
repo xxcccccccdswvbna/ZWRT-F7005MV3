@@ -6,3 +6,5 @@ Release namespace: openonu-F7005MV3-linux-7.4-
 This file is intentionally outside .github/workflows so the build workflow push filter starts one new build.
 
 Retry: 2026-12-26T10:59+08:00 - workflow YAML indentation corrected; rebuild after validation fix.
+
+Retry 2: fix the marker in patch-feeds.py so already-counter-aware LuCI is treated as patched.
