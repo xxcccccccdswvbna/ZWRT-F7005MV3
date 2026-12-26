@@ -431,38 +431,42 @@ jobs:
       - name: Configure native updater for this firmware channel
         working-directory: ZWRT
         run: |
+          # 按当前上游 fwupdate.uc 的实际结构做精确补丁：
+          # 上游已经使用 releases?per_page=100 获取数组；这里只增加本固件渠道筛选，
+          # 不再假设旧版 /releases/latest URL，也不改动上游下载/校验流程。
           python3 - <<'PY'
           from pathlib import Path
+
           p = Path("package/utils/fwupdate/files/fwupdate.uc")
           s = p.read_text()
-          old_cfg = "\t\tapi_url: s.api_url,"
-          new_cfg = "\t\tapi_url: s.api_url,\n\t\trelease_prefix: s.release_prefix,"
-          old_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases/latest', cfg.repo);"
-          new_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases?per_page=100', cfg.repo);"
-          old_rel = "\tlet rel = err ? null : read_json(out);"
-          new_rel = """\tlet rel = err ? null : read_json(out);
-          if (!err && type(rel) == 'array') {
-          \tlet selected = null;
-          \tfor (let item in rel) {
-          \t\tif (cfg.release_prefix ? index(item.tag_name || '', cfg.release_prefix) == 0 : !selected) {
-          \t\t\tselected = item;
-          \t\t\tif (cfg.release_prefix) break;
-          \t\t}
-          \t}
-          \trel = selected;
-          }"""
-          old_status = """\t\telse
-          \t\t\tupdate = (img.parsed.hash == fw.parsed.hash) ? 'current' : 'different';"""
-          new_status = """\t\telse if (img.parsed.hash == fw.parsed.hash)
-          \t\t\tupdate = 'current';
-          \t\telse
-          \t\t\tupdate = (img.parsed.revision == cfg.ignore) ? 'ignored' : 'available';"""
-          for old, new, label in [(old_cfg,new_cfg,"config"),(old_url,new_url,"release URL"),(old_rel,new_rel,"release selection"),(old_status,new_status,"same-revision hash comparison")]:
+
+          patches = [
+              (
+                  "\t\tapi_url: s.api_url,",
+                  "\t\tapi_url: s.api_url,\n\t\trelease_prefix: s.release_prefix,"
+              ),
+              (
+                  "\t\tfor (let rel in res.releases) {\n\t\t\tif (rel.draft || rel.prerelease)",
+                  "\t\tfor (let rel in res.releases) {\n\t\t\tif (cfg.release_prefix && index(rel.tag_name || '', cfg.release_prefix) != 0)\n\t\t\t\tcontinue;\n\t\t\tif (rel.draft || rel.prerelease)"
+              ),
+              (
+                  "\t\telse\n\t\t\tupdate = (img.parsed.hash == fw.parsed.hash) ? 'current' : 'different';",
+                  "\t\telse if (img.parsed.hash == fw.parsed.hash)\n\t\t\tupdate = 'current';\n\t\telse\n\t\t\tupdate = (img.parsed.revision == cfg.ignore) ? 'ignored' : 'available';"
+              ),
+          ]
+
+          for old, new in patches:
               if old not in s:
-                  raise SystemExit("Cannot patch fwupdate: missing " + label)
+                  raise SystemExit("Cannot patch fwupdate: expected upstream code anchor is missing")
               s = s.replace(old, new, 1)
+
+          if s.count("release_prefix: s.release_prefix") != 1:
+              raise SystemExit("fwupdate release_prefix config patch verification failed")
+          if s.count("cfg.release_prefix && index(rel.tag_name || '', cfg.release_prefix) != 0") != 1:
+              raise SystemExit("fwupdate release tag filter verification failed")
+
           p.write_text(s)
-          print("fwupdate now filters releases by release_prefix")
+          print("✓ fwupdate patched for PlusCN release tag filtering")
           PY
           grep -n -E 'release_prefix|releases\?per_page' package/utils/fwupdate/files/fwupdate.uc
 
