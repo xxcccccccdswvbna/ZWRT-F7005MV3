@@ -1,0 +1,1 @@
+Publish the already verified Run #12 OpenONU Linux 7.4 firmware artifact as an independent Release.
