@@ -1,1 +1,1 @@
-Publish the already verified Run #12 OpenONU Linux 7.4 firmware artifact as an independent Release.
+Retry publishing the already verified Run #12 OpenONU firmware using the same GitHub CLI release method as PlusCN 1.0.
