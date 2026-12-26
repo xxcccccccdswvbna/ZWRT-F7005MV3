@@ -60,15 +60,16 @@ jobs:
           from pathlib import Path
           p = Path("scripts/patch-feeds.py")
           s = p.read_text(encoding="utf-8")
-          old = '        marker="th dport ([0-9]+).* dnat ip to",\\n        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",\\n        new="th dport ([0-9]+).* dnat ip to ([0-9.]+):([0-9]+)",'
-          new = '        marker="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to",\\n        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",\\n        new="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to ([0-9.]+):([0-9]+)",'
-          if new in s:
-              print("UPnP patch compatibility already applied")
-          elif old in s:
+          old = 'marker="th dport ([0-9]+).* dnat ip to",'
+          new = 'marker="counter packets [0-9]+ bytes [0-9]+",'
+          count = s.count(old)
+          if count == 1:
               p.write_text(s.replace(old, new, 1), encoding="utf-8")
-              print("Updated UPnP feed patch to accept optional nftables counters")
+              print("UPnP patch marker updated: existing nftables counter regex is accepted")
+          elif count == 0 and new in s:
+              print("UPnP patch marker already updated")
           else:
-              raise SystemExit("Cannot safely identify UPnP patch block; stop before compilation")
+              raise SystemExit(f"Unexpected UPnP patch marker count: {count}")
           PY
 
       - name: Update and patch feeds
