@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: openonu-f7005mv3-experiment
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
