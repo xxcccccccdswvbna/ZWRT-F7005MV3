@@ -306,7 +306,7 @@ jobs:
       - name: Publish OpenONU Linux 7.4 Release
         if: success()
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: openonu-F7005MV3-linux-7.4-${{ steps.release_meta.outputs.date }}-${{ steps.release_meta.outputs.sha }}
         run: |
