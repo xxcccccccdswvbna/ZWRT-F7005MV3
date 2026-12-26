@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: openonu-f7005mv3-experiment
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -52,6 +52,28 @@ jobs:
           ld.lld --version
           llvm-objcopy --version
           pahole --version || true
+
+      - name: Make UPnP feed patch compatible with current LuCI
+        working-directory: openonu-src
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("scripts/patch-feeds.py")
+          s = p.read_text(encoding="utf-8")
+          old = '''        marker="th dport ([0-9]+).* dnat ip to",
+                  old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
+                  new="th dport ([0-9]+).* dnat ip to ([0-9.]+):([0-9]+)",'''
+          new = '''        marker="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to",
+                  old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
+                  new="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to ([0-9.]+):([0-9]+)",'''
+          if new in s:
+              print("UPnP patch compatibility already applied")
+          elif old in s:
+              p.write_text(s.replace(old, new, 1), encoding="utf-8")
+              print("Updated UPnP feed patch to accept optional nftables counters")
+          else:
+              raise SystemExit("Cannot safely identify UPnP patch block; stop before compilation")
+          PY
 
       - name: Update and patch feeds
         working-directory: openonu-src
@@ -276,3 +298,33 @@ jobs:
           path: release_out/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Prepare independent OpenONU release metadata
+        id: release_meta
+        run: |
+          echo "date=$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish OpenONU Linux 7.4 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GH_RELEASE_TOKEN }}
+          tag_name: openonu-F7005MV3-linux-7.4-${{ steps.release_meta.outputs.date }}-${{ steps.release_meta.outputs.sha }}
+          name: OpenONU Linux 7.4 - F7005MV3 - ${{ steps.release_meta.outputs.date }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            ## OpenONU Linux 7.4 - ZTE F7005MV3
+
+            - 分支：`experiment/openonu-7.4-f7005mv3`
+            - 构建提交：`${{ github.sha }}`
+            - OpenONU 源码提交：`${{ env.OPENONU_COMMIT }}`
+            - 内核：Linux 7.4-rc6
+            - 构建时间：${{ steps.release_meta.outputs.date }}（东八区）
+            - 固件：ZTE ZXHN F7005MV3 / ZX279133
+            - 更新检测前缀：`openonu-F7005MV3-linux-7.4-`
+
+            本 Release 仅属于 OpenONU 7.4，不覆盖 PlusCN 1.0。编译与镜像验收通过后自动发布。
+          files: release_out/*
+          draft: false
+          prerelease: false
+          make_latest: false
