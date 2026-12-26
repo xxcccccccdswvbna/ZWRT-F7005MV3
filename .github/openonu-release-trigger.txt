@@ -1,1 +1,1 @@
-Publish verified Run #12 firmware using PlusCN's GITHUB_TOKEN gh release create flow; no rebuild; corrected command.
+Retry Run #12 release using PlusCN 1.0 GITHUB_TOKEN workflow; verified shell command; no rebuild.
