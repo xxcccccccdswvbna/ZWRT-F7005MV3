@@ -41,25 +41,41 @@ jobs:
           echo "date=$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Publish OpenONU Linux 7.4 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: openonu-F7005MV3-linux-7.4-${{ steps.meta.outputs.date }}-7987e8c
-          name: OpenONU Linux 7.4 - F7005MV3 - ${{ steps.meta.outputs.date }}
-          target_commitish: 7987e8c46496d1e3181e0e1e5232d90d4e5f8983
-          body: |
-            ## OpenONU Linux 7.4 - ZTE F7005MV3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: openonu-F7005MV3-linux-7.4-20261226-run12-7987e8c
+        run: |
+          set -eu
+          # Same proven publishing method as PlusCN 1.0.
+          test -n "$TAG"
+          ASSETS=$(cd release_out && ls -1 | sed 's/^/- `/; s/$/`/')
+          NOTES=$(cat <<'EOF'
+          ## OpenONU Linux 7.4 - ZTE F7005MV3
 
-            - 分支：`experiment/openonu-7.4-f7005mv3`
-            - 构建提交：`7987e8c46496d1e3181e0e1e5232d90d4e5f8983`
-            - OpenONU 源码提交：`3382c1d48cdbc25c2eb84fd86a4d7ba9f71a0ca9`
-            - 内核：Linux 7.4-rc6
-            - 构建时间：Run #12，2026-12-26 12:51（东八区）
-            - 固件：ZTE ZXHN F7005MV3 / ZX279133
-            - 更新检测前缀：`openonu-F7005MV3-linux-7.4-`
+          - 分支：`experiment/openonu-7.4-f7005mv3`
+          - 构建提交：`7987e8c46496d1e3181e0e1e5232d90d4e5f8983`
+          - OpenONU 源码提交：`3382c1d48cdbc25c2eb84fd86a4d7ba9f71a0ca9`
+          - 内核：Linux 7.4-rc6
+          - 构建：Run #12，2026-12-26（东八区）
+          - 设备：ZTE ZXHN F7005MV3 / ZX279133
 
-            本 Release 使用 Run #12 已通过编译与镜像验收的固件，不重新编译，不覆盖 PlusCN 1.0。
-          files: release_out/*
-          draft: false
-          prerelease: false
-          make_latest: false
+          ### 固件文件
+          EOF
+          )
+          NOTES="$NOTES
+
+          $ASSETS
+
+          本 Release 使用 Run #12 已通过编译与镜像验收的固件，不重新编译，不覆盖 PlusCN 1.0。"
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release_out/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" release_out/* --repo "$REPO" \
+              --title "OpenONU Linux 7.4 - F7005MV3 - Run #12" \
+              --notes "$NOTES" \
+              --target 7987e8c46496d1e3181e0e1e5232d90d4e5f8983 \
+              --latest=false
+          fi
+          echo "https://github.com/${REPO}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
