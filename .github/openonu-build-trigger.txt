@@ -1,10 +1,8 @@
 OpenONU Linux 7.4 rebuild trigger
 Date: 2026-12-26
-Purpose: Run the independent F7005MV3 build after correcting the LuCI UPnP feed patch compatibility.
+Purpose: Fresh full compile test for ZTE F7005MV3 using the existing pinned source and package configuration.
 Pinned OpenONU source: 3382c1d48cdbc25c2eb84fd86a4d7ba9f71a0ca9
 Release namespace: openonu-F7005MV3-linux-7.4-
-This file is intentionally outside .github/workflows so the build workflow push filter starts one new build.
+Trigger-only update; no firmware source, package selection, or PlusCN 1.0 files changed.
 
-Retry: 2026-12-26T10:59+08:00 - workflow YAML indentation corrected; rebuild after validation fix.
-
-Retry 2: fix the marker in patch-feeds.py so already-counter-aware LuCI is treated as patched.
+Rebuild request: 2026-12-26 - after verifying the Release command shell syntax.
