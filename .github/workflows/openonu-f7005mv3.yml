@@ -6,10 +6,11 @@ on:
       - experiment/openonu-7.4-f7005mv3
     paths-ignore:
       - .github/workflows/**
+      - .github/openonu-release-trigger.txt
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: openonu-f7005mv3-experiment
@@ -305,7 +306,7 @@ jobs:
       - name: Publish OpenONU Linux 7.4 Release
         uses: softprops/action-gh-release@v2
         with:
-          token: ${{ secrets.GH_RELEASE_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: openonu-F7005MV3-linux-7.4-${{ steps.release_meta.outputs.date }}-${{ steps.release_meta.outputs.sha }}
           name: OpenONU Linux 7.4 - F7005MV3 - ${{ steps.release_meta.outputs.date }}
           target_commitish: ${{ github.sha }}
