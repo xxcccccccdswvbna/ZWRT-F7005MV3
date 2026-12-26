@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: openonu-f7005mv3-experiment
@@ -101,7 +101,7 @@ jobs:
           cat > openonu-src/files/etc/uci-defaults/98-fwupdate <<'EOF'
           #!/bin/sh
           uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
-          uci -q set fwupdate.main.release_prefix='zwrt-F7005MV3-pluscn-1.0-'
+          uci -q set fwupdate.main.release_prefix='openonu-F7005MV3-linux-7.4-'
           uci -q set fwupdate.main.auto_check='1'
           uci -q commit fwupdate
           exit 0
@@ -269,10 +269,43 @@ jobs:
           cat BUILD-INFO.txt
           cat SHA256SUMS.txt
 
-      - name: Upload experimental artifacts only (no Release)
+            - name: Upload OpenONU build artifacts for traceability
         uses: actions/upload-artifact@v6
         with:
-          name: openonu-f7005mv3-pluscn-test
+          name: openonu-f7005mv3-linux-7.4
           path: release_out/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Prepare independent OpenONU release tag
+        id: release
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          RELEASE_TAG="openonu-F7005MV3-linux-7.4-$(date -u +%Y%m%d)-r${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "OpenONU release tag: ${RELEASE_TAG}"
+
+      - name: Publish independent OpenONU 7.4 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: OpenONU Linux 7.4 - F7005MV3 - ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            ## OpenONU Linux 7.4 独立固件
+
+            - 项目：OpenONU Linux 7.4（独立于 PlusCN 1.0）
+            - 设备：ZTE ZXHN F7005MV3（zte_f7005mv3）
+            - SoC：ZX279133
+            - 分支：`experiment/openonu-7.4-f7005mv3`
+            - Commit：`${{ github.sha }}`
+            - OpenONU 源码：`3382c1d48cdbc25c2eb84fd86a4d7ba9f71a0ca9`
+            - 更新检测前缀：`openonu-F7005MV3-linux-7.4-`
+
+            本 Release 只属于 OpenONU 7.4，不会覆盖或替代 PlusCN 1.0。刷机前请确认设备型号并备份分区及 PON 参数。
+          files: release_out/*
+          draft: false
+          prerelease: false
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
