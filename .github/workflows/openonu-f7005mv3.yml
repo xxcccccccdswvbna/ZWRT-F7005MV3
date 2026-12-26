@@ -61,11 +61,11 @@ jobs:
           p = Path("scripts/patch-feeds.py")
           s = p.read_text(encoding="utf-8")
           old = '''        marker="th dport ([0-9]+).* dnat ip to",
-                  old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
-                  new="th dport ([0-9]+).* dnat ip to ([0-9.]+):([0-9]+)",'''
+        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
+        new="th dport ([0-9]+).* dnat ip to ([0-9.]+):([0-9]+)",'''
           new = '''        marker="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to",
-                  old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
-                  new="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to ([0-9.]+):([0-9]+)",'''
+        old="th dport ([0-9]+) dnat ip to ([0-9.]+):([0-9]+)",
+        new="th dport ([0-9]+)( counter packets [0-9]+ bytes [0-9]+)? dnat ip to ([0-9.]+):([0-9]+)",'''
           if new in s:
               print("UPnP patch compatibility already applied")
           elif old in s:
@@ -317,7 +317,7 @@ jobs:
 
             - 分支：`experiment/openonu-7.4-f7005mv3`
             - 构建提交：`${{ github.sha }}`
-            - OpenONU 源码提交：`${{ env.OPENONU_COMMIT }}`
+            - OpenONU 源码提交：`3382c1d48cdbc25c2eb84fd86a4d7ba9f71a0ca9`
             - 内核：Linux 7.4-rc6
             - 构建时间：${{ steps.release_meta.outputs.date }}（东八区）
             - 固件：ZTE ZXHN F7005MV3 / ZX279133
