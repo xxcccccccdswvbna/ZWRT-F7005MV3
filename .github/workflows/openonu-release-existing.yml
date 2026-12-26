@@ -42,7 +42,7 @@ jobs:
 
       - name: Publish OpenONU Linux 7.4 Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: openonu-F7005MV3-linux-7.4-20261226-run12-7987e8c
         run: |
