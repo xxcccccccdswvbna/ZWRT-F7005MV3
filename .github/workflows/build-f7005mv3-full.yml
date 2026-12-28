@@ -666,10 +666,6 @@ jobs:
  CONFIG_PACKAGE_uhttpd-mod-ubus=y
  CONFIG_PACKAGE_rpcd-mod-file=y
 
- =y
- =y
- =y
- =y
 
  # AdGuard Home 官方核心 v1.0.2 + 中文 LuCI 管理页；单一 LuCI 服务管理器，默认关闭且不接管 DNS
  CONFIG_PACKAGE_adguardhome=y
@@ -773,10 +769,6 @@ jobs:
  CONFIG_PACKAGE_uhttpd-mod-ubus=y
  CONFIG_PACKAGE_rpcd-mod-file=y
 
- =y
- =y
- =y
- =y
  CONFIG_PACKAGE_adguardhome=y
  CONFIG_PACKAGE_luci-app-adguardhome=y
  CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
