@@ -13,7 +13,6 @@
 - LuCI 简体中文界面及现有设备管理功能。
 
 **当前固件实际集成以下服务与管理工具：**
-- **Mosquitto MQTT**：Broker、客户端工具、LuCI 管理页和简体中文翻译。
 - **AdGuard Home**：核心程序、LuCI 管理页和简体中文翻译。
 - **UPnP**：`miniupnpd-nftables` 后端、LuCI 管理页和简体中文翻译。
 - **ShellCrash**：只把官方安装脚本集成进固件，提供 `shellcrash-install` 安装入口；不打包 ShellCrash 运行文件、Mihomo / Sing-box 代理内核及 GeoIP / GeoSite 规则库，首次安装或使用时由用户自行下载，避免明显增加固件体积。
@@ -25,7 +24,6 @@
 | 组件 | 固件集成内容 | 默认行为 / 说明 |
 |---|---|---|
 | 猫饭主题与首页面板 | 主题、LuCI 首页应用、后端数据服务及 STUN 组件 | 保留现有首页与设备状态展示 |
-| Mosquitto | MQTT Broker、客户端工具、LuCI 管理页及简体中文 | 按需配置监听、认证与启动策略 |
 | AdGuard Home | 官方核心 v1.0.2、LuCI 管理页及简体中文 | 默认关闭，不接管 dnsmasq，不占用 53 端口 |
 | UPnP | miniupnpd nftables 后端、LuCI 管理页及简体中文 | 默认关闭 |
 | ShellCrash | 仅官方安装脚本，命令为 `shellcrash-install` | 不预装运行文件、Mihomo / Sing-box 核心及 GeoIP / GeoSite 规则库；使用时按提示自行下载 |
@@ -41,7 +39,6 @@
 |---|---|---|
 | AdGuard Home | `enabled=0` | `redirect=none`；不自动接管 dnsmasq，不抢占 53 端口；同时移除 LuCI 包安装时自动 enable 服务的行为 |
 | UPnP | `enabled=0` | nftables 后端已编入镜像，但不会自动开放端口映射 |
-| Mosquitto | 已编入镜像 | Broker、客户端与管理页可用；按需配置监听地址、认证及启动策略 |
 
 首次启动默认将 LuCI 语言设为简体中文；不覆盖用户之后在界面中自行选择的语言。
 
