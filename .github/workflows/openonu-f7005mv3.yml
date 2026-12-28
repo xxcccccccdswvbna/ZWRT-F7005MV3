@@ -1,4 +1,4 @@
-          name: OpenONU Linux 7.4 - ZTE F7005MV3 Experimental
+name: OpenONU Linux 7.4 - ZTE F7005MV3 Experimental
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-          contents: write
+  contents: write
 
 concurrency:
   group: openonu-f7005mv3-experiment
@@ -211,7 +211,6 @@ jobs:
           CONFIG_PACKAGE_luci-mod-dashboard CONFIG_PACKAGE_fwupdate \
           CONFIG_PACKAGE_luci-app-fwupdate CONFIG_PACKAGE_uhttpd-mod-ubus \
           CONFIG_PACKAGE_rpcd-mod-file \
-          \
           CONFIG_PACKAGE_adguardhome \
           CONFIG_PACKAGE_luci-app-adguardhome CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn \
           CONFIG_PACKAGE_miniupnpd-nftables CONFIG_PACKAGE_luci-app-upnp \
