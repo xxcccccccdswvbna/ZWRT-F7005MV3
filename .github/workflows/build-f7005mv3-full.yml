@@ -1,1084 +1,1053 @@
 name: Build ZWRT F7005MV3 PlusCN 1.0
 
-# PlusCN 1.0：唯一正式构建版本。保留 ZWRT 底层适配与猫饭面板，增加 MQTT / AdGuard Home / UPnP / Home Assistant Ubus 依赖。
+# PlusCN 1.0：唯一正式构建版本。保留 ZWRT 底层适配与猫饭面板，增加 AdGuard Home / UPnP / Home Assistant Ubus 依赖。
 # 只在 pluscn-1.0 分支维护；不改动 full 分支。
 # 上游源码始终跟随 fxfall/ZWRT 的 next 分支，构建日志记录实际 SHA。
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "自定义发布 tag（留空则自动生成 zwrt-F7005MV3-pluscn-1.0-<日期>-<sha>）"
-        required: false
-        default: ""
-  push:
-    branches: [pluscn-1.0]
-    paths-ignore:
-      - "**.md"
+ workflow_dispatch:
+ inputs:
+ tag:
+ description: "自定义发布 tag（留空则自动生成 zwrt-F7005MV3-pluscn-1.0-<日期>-<sha>）"
+ required: false
+ default: ""
+ push:
+ branches: [pluscn-1.0]
+ paths-ignore:
+ - "**.md"
 
 permissions:
-  contents: write
+ contents: write
 
 concurrency:
-  group: build-f7005mv3-pluscn-1.0-denylist-v2
-  cancel-in-progress: true
+ group: build-f7005mv3-pluscn-1.0-denylist-v2
+ cancel-in-progress: true
 
 env:
-  DEVICE: zte_f7005mv3
-  DEVICE_LABEL: F7005MV3
-  VARIANT: pluscn-1.0
-  UPSTREAM: fxfall/ZWRT
-  UPSTREAM_REF: next
-  # ccache 相关（上游 issue #269 的四条避坑要点）
-  # COMPILERCHECK=content：GitHub runner 每次重建 toolchain，gcc 的 mtime 都不同；
-  #   沿用默认 mtime 校验会让目标文件缓存全部失效，必须按内容哈希。
-  # MAXSIZE=4G：GitHub 每仓库缓存总额 10 GB，dl+ccache 不能反复挤占。
-  CCACHE_COMPILERCHECK: content
-  CCACHE_SLOPPINESS: file_macro,locale,time_macros
-  CCACHE_MAXSIZE: 4G
+ DEVICE: zte_f7005mv3
+ DEVICE_LABEL: F7005MV3
+ VARIANT: pluscn-1.0
+ UPSTREAM: fxfall/ZWRT
+ UPSTREAM_REF: next
+ # ccache 相关（上游 issue #269 的四条避坑要点）
+ # COMPILERCHECK=content：GitHub runner 每次重建 toolchain，gcc 的 mtime 都不同；
+ # 沿用默认 mtime 校验会让目标文件缓存全部失效，必须按内容哈希。
+ # MAXSIZE=4G：GitHub 每仓库缓存总额 10 GB，dl+ccache 不能反复挤占。
+ CCACHE_COMPILERCHECK: content
+ CCACHE_SLOPPINESS: file_macro,locale,time_macros
+ CCACHE_MAXSIZE: 4G
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    env:
-      # OpenWrt 构建系统把 ccache 目录放在源码树根 .ccache（需 CONFIG_CCACHE=y）
-      CCACHE_DIR: ${{ github.workspace }}/ZWRT/.ccache
-
-    steps:
-      # 本工作流不用 actions/checkout 的默认行为来拿上游（上游是手动 clone 到 ZWRT/），
-      # 但 files/ 目录（菜单改名 JSON 等本仓库自带的覆盖文件）必须能从工作区读到。
-      # 所以这里把本仓库检出到 GITHUB_WORKSPACE，供后续步骤用 $GITHUB_WORKSPACE/files/ 引用。
-      - name: Checkout this repository
-        uses: actions/checkout@v4
-        with:
-          path: .
-
-      - name: Show runner resources
-        run: |
-          nproc
-          free -h
-          df -h /
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
-            /opt/az /usr/share/swift \
-            /usr/local/go /usr/lib/jvm /usr/lib/mono /opt/microsoft
-          sudo apt-get clean
-          df -h /
-
-      - name: Drop third-party apt sources
-        run: |
-          # ubuntu-24.04 runner 预装了若干第三方源（packages.microsoft.com、
-          # apt.llvm.org、dl.google.com 等）。这些源对我们完全无用，但只要其中
-          # 任意一个返回错误（实测 packages.microsoft.com 对 noble 返回 403），
-          # 整个 `apt-get update` 就会失败、连带 apt-get install 中止。
-          #
-          # 关键：**不能无差别删除** sources.list.d 下的所有文件 ——
-          # ubuntu 24.04 的官方源就是 deb822 格式的
-          # /etc/apt/sources.list.d/ubuntu.sources，删了就没有源可用了。
-          # 因此按白名单只删已知第三方源。
-          echo "--- 移除前 ---"
-          ls -1 /etc/apt/sources.list.d/ 2>/dev/null || echo "(空)"
-
-          for f in \
-            packages-microsoft-prod.sources \
-            packages-microsoft-prod.list \
-            microsoft-prod.list \
-            microsoft-prod.sources \
-            azure-cli.list \
-            azure-cli.sources \
-            google-chrome.list \
-            google-chrome.sources \
-            google-cloud-sdk.list \
-            google-cloud-sdk.sources \
-            llvm-toolchain-noble.list \
-            llvm-toolchain-noble-*.list \
-            devel.list \
-            mongodb-org-*.list \
-            nodesource.list \
-            nodesource.sources \
-            docker.list \
-            docker.sources \
-            influxdata.list \
-            ondrej-ubuntu-php-noble.list
-          do
-            p="/etc/apt/sources.list.d/$f"
-            if [ -e "$p" ]; then
-              echo "  remove $f"
-              sudo rm -f "$p" || true
-            fi
-          done
-          # llvm-toolchain-* 通配（版本号不固定）
-          sudo sh -c 'rm -f /etc/apt/sources.list.d/llvm-toolchain-*.list' 2>/dev/null || true
-          sudo sh -c 'rm -f /etc/apt/sources.list.d/*.list.save' 2>/dev/null || true
-
-          echo "--- 移除后（应保留 ubuntu 官方源）---"
-          ls -1 /etc/apt/sources.list.d/ 2>/dev/null || echo "(空)"
-          echo "--- 确认官方源仍存在 ---"
-          if ls /etc/apt/sources.list.d/ubuntu.sources >/dev/null 2>&1; then
-            echo "OK   ubuntu.sources 保留（deb822 官方源）"
-            grep -E '^(URIs|Suites):' /etc/apt/sources.list.d/ubuntu.sources | head -4 || true
-          elif grep -qE '^deb ' /etc/apt/sources.list 2>/dev/null; then
-            echo "OK   /etc/apt/sources.list 里有官方源"
-          else
-            echo "::error::找不到 ubuntu 官方源，apt 将无法工作"
-            exit 1
-          fi
-
-      - name: Install build dependencies
-        run: |
-          # 只更新 ubuntu 官方源；第三方源已在上一步按白名单移除。
-          # 仍加容错：即使某个源临时 5xx，也让后续 install 继续（install 本身也会
-          # 在需要时重新拉索引）。真正的失败判定放在 install 那一步。
-          sudo apt-get update || echo "::warning::apt-get update 有源失败，继续尝试安装"
-          # 依赖清单对齐上游 fxfall/ZWRT issue #269（ubuntu-24.04 实测可用）。
-          # 注意：python3-distutils 在 24.04 已移除，改由 python3-setuptools 提供。
-          #
-          # 分两批安装，避免个别非核心包在新版镜像里改名/移除就整体失败：
-          #   核心包 —— 缺任何一个都无法编译，失败即中止
-          #   可选包 —— 装不上只告警（ack/antlr3/upx-ucl 等上游清单里的老包，新版可能已迁移）
-          CORE_PKGS="build-essential bison flex gawk gettext git libncurses-dev \
-            libssl-dev python3 python3-setuptools rsync unzip zlib1g-dev file wget curl \
-            ca-certificates subversion libelf-dev swig time patch autoconf automake \
-            autopoint bzip2 libtool pkg-config libzstd-dev cpio device-tree-compiler \
-            lzma xz-utils ccache clang llvm lld dwarves cmake ninja-build \
-            squashfs-tools python3-pyelftools gcc-multilib g++-multilib libc6-dev-i386 \
-            zstd upx-ucl vim-common xmlto xsltproc"
-
-          # xxd 放可选：它由 vim-common 提供，而 vim-common 的某个具体版本
-          # （实测 xxd_9.1.0016-1ubuntu7.22）曾被 Ubuntu 从 security 池下架，
-          # 导致 apt 索引指向的 .deb 404。OpenWrt 编译并不需要 xxd，
-          # 没必要因为一个可选工具让整轮构建中止。
-          OPT_PKGS="ack antlr3 asciidoc binutils gperf haveged help2man intltool \
-            lib32gcc-s1 libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
-            libpython3-dev libreadline-dev libyaml-dev p7zip p7zip-full pkgconf \
-            python3-pip python3-ply python3-docutils qemu-utils re2c scons \
-            texinfo uglifyjs xxd"
-
-          echo "=== 安装核心依赖 ==="
-          # shellcheck disable=SC2086
-          # --fix-missing：个别 .deb 被上游下架时仍把其余包装完，
-          # 再配合下面的重试逻辑处理真正缺的关键项。
-          sudo apt-get install -y --no-install-recommends --fix-missing $CORE_PKGS \
-            || { echo "::error::核心依赖安装失败"; exit 1; }
-
-          echo "=== 安装可选依赖（失败不中止）==="
-          # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends $OPT_PKGS \
-            || echo "::warning::部分可选依赖未能安装，通常不影响编译"
-
-          echo "--- 关键工具自检 ---"
-          for t in ccache cmake ninja mksquashfs gcc make python3; do
-            printf '%-12s ' "$t"
-            command -v "$t" >/dev/null 2>&1 && (command -v "$t") || echo "MISSING"
-          done
-          ccache --version | head -1
-          df -h /
-
-      - name: Check host LLVM / BPF toolchain
-        run: |
-          echo "--- eBPF 需要 clang>=12 及 llc/opt/llvm-dis/llvm-strip"
-          clang --version | head -1
-          for t in clang llc opt llvm-dis llvm-strip; do
-            printf '%-12s %s\n' "$t" "$(command -v $t || echo MISSING)"
-          done
-          pahole --version || true
-
-      - name: Clone upstream ${{ env.UPSTREAM }}
-        run: |
-          git clone --depth 1 --branch "$UPSTREAM_REF" "https://github.com/$UPSTREAM.git" ZWRT
-          cd ZWRT
-          echo "UPSTREAM_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
-          echo "UPSTREAM_FULL_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          git log -1 --format='%H %ad %s' --date=iso
-
-      - name: Stamp firmware identity into image
-        working-directory: ZWRT
-        env:
-          CUSTOM_TAG: ${{ inputs.tag }}
-        run: |
-          # Capture one timestamp at build start and use it consistently in the image and Release.
-          BUILD_EPOCH=$(date -u +%s)
-          BUILD_TIME_BEIJING=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
-          BUILD_DATE=$(date -u +%Y%m%d)
-          REPO_SHA="${GITHUB_SHA}"
-          TAG="$CUSTOM_TAG"
-          if [ -z "$TAG" ]; then
-            TAG="zwrt-F7005MV3-pluscn-1.0-${BUILD_DATE}-${UPSTREAM_SHA}"
-          fi
-
-          {
-            echo "BUILD_EPOCH=$BUILD_EPOCH"
-            echo "BUILD_TIME_BEIJING=$BUILD_TIME_BEIJING"
-            echo "BUILD_DATE=$BUILD_DATE"
-            echo "REPO_SHA=$REPO_SHA"
-            echo "RELEASE_TAG=$TAG"
-          } >> "$GITHUB_ENV"
-
-          install -d files/etc
-          cat > files/etc/openwrt_release <<EOF
-          DISTRIB_ID='ZWRT'
-          DISTRIB_RELEASE='25.12-SNAPSHOT'
-          DISTRIB_REVISION='r0-${UPSTREAM_SHA}'
-          DISTRIB_TARGET='zte/zx279133'
-          DISTRIB_ARCH='aarch64_cortex-a53'
-          DISTRIB_DESCRIPTION='ZWRT F7005MV3 PlusCN 1.0 r0-${UPSTREAM_SHA} | Build: ${BUILD_TIME_BEIJING} Beijing | ${TAG}'
-          DISTRIB_TAINTS='no-all'
-          DISTRIB_BUILD_DATE='${BUILD_EPOCH}'
-          DISTRIB_BUILD_TIME='${BUILD_TIME_BEIJING} Beijing'
-          DISTRIB_BUILD_ID='${TAG}'
-          DISTRIB_BUILD_COMMIT='${REPO_SHA}'
-          DISTRIB_BUILD_UPSTREAM='${UPSTREAM_FULL_SHA}'
-          EOF
-
-          echo "=== Embedded firmware identity ==="
-          cat files/etc/openwrt_release
-          grep -q "DISTRIB_REVISION='r0-${UPSTREAM_SHA}'" files/etc/openwrt_release
-          grep -q "DISTRIB_BUILD_DATE='${BUILD_EPOCH}'" files/etc/openwrt_release
-          grep -q "DISTRIB_BUILD_ID='${TAG}'" files/etc/openwrt_release
-
-      - name: Fetch third-party packages
-        run: |
-          # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
-          git clone --depth 1 --branch main https://github.com/huladabang/luci-theme-maofan.git src-maofan
-          git clone --depth 1 --branch main https://github.com/MinimaxFlora/luci-app-adguardhome.git src-adguardhome
-          git clone --depth 1 --branch dev https://github.com/juewuy/ShellCrash.git src-shellcrash
-
-          mkdir -p ZWRT/package/zthird
-
-          # ShellCrash：只把官方安装脚本放入固件；ShellCrash.tar.gz、Mihomo/Sing-box 核心和规则库均不打包。
-          install -d ZWRT/files/usr/bin
-          install -m 0755 src-shellcrash/install_en.sh ZWRT/files/usr/bin/shellcrash-install
-
-          # maoFan monorepo：主题 + 面板四件套一起取
-          #   luci-theme-maofan  主题外壳（CSS/JS/模板）
-          #   luci-app-maofan    注册 admin/dashboard -> maofan/overview 视图
-          #   maofan-data        ucode 后端 + maofan-collector 服务（app 硬依赖）
-          #   maofan-stun        C 写的 RFC 5780 NAT 探测（可选但强烈建议）
-          for p in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
-            cp -a "src-maofan/packages/$p" "ZWRT/package/zthird/$p"
-          done
-
-
-          # AdGuard Home LuCI：带 zh_Hans 翻译；核心由 packages feed 的 adguardhome 提供。
-          cp -a src-adguardhome ZWRT/package/zthird/luci-app-adguardhome
-          rm -rf ZWRT/package/zthird/luci-app-adguardhome/.git \
-                 ZWRT/package/zthird/luci-app-adguardhome/.github \
-                 ZWRT/package/zthird/luci-app-adguardhome/docs
-          # 默认不启用服务，也不接管 dnsmasq / 53 端口。
-          sed -i "s/option redirect 'dnsmasq-upstream'/option redirect 'none'/" \
-                 ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
-          grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
-          grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
-          # AdGuardHome：修复实际工作目录权限，并让 sysupgrade 保留数据目录。
-          # 配置中的真实路径为 /etc/AdGuardHome（大小写敏感）。
-          AGH_PKG="ZWRT/package/zthird/luci-app-adguardhome"
-          python3 - <<'PY'
-          from pathlib import Path
-
-          pkg = Path("ZWRT/package/zthird/luci-app-adguardhome")
-          makefile = pkg / "Makefile"
-          s = makefile.read_text()
-          needle = '\tchmod +x "$' + '$' + '{IPKG_INSTROOT}/usr/share/AdGuardHome/"* 2>/dev/null\n'
-          addition = needle + '''\t# AdGuardHome workdir：统一为 root:root 0755。
-          \tif [ -n "$$IPKG_INSTROOT" ]; then
-          \t\tinstall -d -o 0 -g 0 -m 0755 "$$IPKG_INSTROOT/etc/AdGuardHome"
-          \telse
-          \t\tinstall -d -o 0 -g 0 -m 0755 /etc/AdGuardHome
-          \tfi
-          '''
-          if needle not in s: raise SystemExit("Makefile postinst anchor not found")
-          if "install -d -o 0 -g 0 -m 0755 /etc/AdGuardHome" not in s:
-              makefile.write_text(s.replace(needle, addition, 1))
-
-          cfg = pkg / "root/etc/config/AdGuardHome"
-          s = cfg.read_text()
-          if "list upprotect '/etc/AdGuardHome'" not in s:
-              s = s.replace("        option workdir '/etc/AdGuardHome'\n", "        option workdir '/etc/AdGuardHome'\n        list upprotect '/etc/AdGuardHome'\n", 1)
-              cfg.write_text(s)
-
-          defaults = pkg / "root/etc/uci-defaults/40_luci-AdGuardHome"
-          s = defaults.read_text()
-          anchor = "uci -q commit AdGuardHome\n"
-          addition = '''# 修复目录属主和权限，不改动目录内已有数据。
-          mkdir -p /etc/AdGuardHome\n          chown root:root /etc/AdGuardHome\n          chmod 0755 /etc/AdGuardHome
-          if ! uci -q get AdGuardHome.AdGuardHome.upprotect 2>/dev/null | grep -Fxq '/etc/AdGuardHome'; then
-              uci -q add_list AdGuardHome.AdGuardHome.upprotect='/etc/AdGuardHome'
-          fi
-          # 即使 AdGuardHome 默认关闭，也在首次启动时写入 sysupgrade 保留清单。
-          mkdir -p /lib/upgrade/keep.d
-          printf '%s\\n' /etc/AdGuardHome > /lib/upgrade/keep.d/luci-app-adguardhome
-          chmod 0644 /lib/upgrade/keep.d/luci-app-adguardhome
-          uci -q commit AdGuardHome
-          '''
-          if anchor not in s: raise SystemExit("uci-defaults commit anchor not found")
-          if "install -d -o root -g root -m 0755 /etc/AdGuardHome" not in s:
-              defaults.write_text(s.replace(anchor, addition, 1))
-
-          init = pkg / "root/etc/init.d/AdGuardHome"
-          s = init.read_text()
-          block = '''\tconfig_get binpath $CONFIGURATION binpath "/usr/bin/AdGuardHome"
-          \tconfig_get logfile $CONFIGURATION logfile ""
-          \tconfig_get workdir $CONFIGURATION workdir "/etc/AdGuardHome"
-          \tconfig_get upprotect $CONFIGURATION upprotect ""
-          \tif [ -n "$upprotect" ]; then
-          \t\tmkdir -p /lib/upgrade/keep.d
-          \t\techo -n > /lib/upgrade/keep.d/luci-app-adguardhome
-          \t\tconfig_list_foreach $CONFIGURATION upprotect _add_upprotect_file
-          \t\tsort -u /lib/upgrade/keep.d/luci-app-adguardhome -o /lib/upgrade/keep.d/luci-app-adguardhome
-          \tfi
-          '''
-          if block not in s: raise SystemExit("init upprotect block not found")
-          s = s.replace(block, "", 1)
-          anchor = '\tconfig_get_bool enabled $CONFIGURATION enabled 0\n\t# update crontab\n'
-          moved = '''\tconfig_get_bool enabled $CONFIGURATION enabled 0
-
-          \t# 即使服务关闭，也生成 sysupgrade keep.d 保留清单。
-          \tconfig_get binpath $CONFIGURATION binpath "/usr/bin/AdGuardHome"
-          \tconfig_get logfile $CONFIGURATION logfile ""
-          \tconfig_get workdir $CONFIGURATION workdir "/etc/AdGuardHome"
-          \tconfig_get upprotect $CONFIGURATION upprotect ""
-          \tif [ -n "$upprotect" ]; then
-          \t\tmkdir -p /lib/upgrade/keep.d
-          \t\techo -n > /lib/upgrade/keep.d/luci-app-adguardhome
-          \t\tconfig_list_foreach $CONFIGURATION upprotect _add_upprotect_file
-          \t\tsort -u /lib/upgrade/keep.d/luci-app-adguardhome -o /lib/upgrade/keep.d/luci-app-adguardhome
-          \tfi
-
-          \t# update crontab
-          '''
-          if anchor not in s: raise SystemExit("init start_service anchor not found")
-          init.write_text(s.replace(anchor, moved, 1))
-          print("AdGuardHome permission + upprotect patch applied")
-          PY
-          grep -nE 'AdGuardHome|upprotect|install -d -o' "$AGH_PKG/Makefile" "$AGH_PKG/root/etc/config/AdGuardHome" "$AGH_PKG/root/etc/uci-defaults/40_luci-AdGuardHome" "$AGH_PKG/root/etc/init.d/AdGuardHome" | tail -40
-          # 保留 LuCI 包的开机服务注册：init 脚本会读取 UCI enabled=0 并保持停止状态；
-          # 用户在页面启用后，重启仍可自动运行。不要删除 enable，否则用户启用后重启会失效。
-          grep -q 'AdGuardHome.*enable' ZWRT/package/zthird/luci-app-adguardhome/Makefile
-          grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
-          grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
-
-          # 原生在线升级：把 Releases 检查源指向用户自己的固件仓库。
-          # fwupdate 每日检查一次；首页提醒并提供人工确认的下载、校验和刷写流程。
-          install -d ZWRT/files/etc/uci-defaults
-          cat > ZWRT/files/etc/uci-defaults/98-fwupdate <<'EOF'
-          #!/bin/sh
-          uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
-          uci -q set fwupdate.main.release_prefix='zwrt-F7005MV3-pluscn-1.0-'
-          uci -q set fwupdate.main.auto_check='1'
-          uci -q commit fwupdate
-          exit 0
-          EOF
-          chmod 0755 ZWRT/files/etc/uci-defaults/98-fwupdate
-
-          # 首次启动默认简体中文，不修改用户后续手动选择。
-          install -d ZWRT/files/etc/uci-defaults
-          cat > ZWRT/files/etc/uci-defaults/99-luci-chinese <<'EOF'
-          #!/bin/sh
-          uci -q set luci.main.lang='zh_cn'
-          uci -q commit luci
-          exit 0
-          EOF
-          chmod 0755 ZWRT/files/etc/uci-defaults/99-luci-chinese
-
-          # 菜单中文名覆盖：LuCI 的 build_pagetree 按文件名排序加载 menu.d，
-          # 后加载的同名 key 覆盖先加载的，所以用 zzz- 前缀即可改名。
-          # 目标：设备管理 / 光口 / 网络 / 系统等保留页面的中文菜单名
-          # 注意本 step 的 cwd 是仓库根（未设 working-directory），不是 ZWRT/。
-          MENU_SRC="$GITHUB_WORKSPACE/files/menu.d/zzz-luci-menu-titles.json"
-          MENU_DST="ZWRT/files/usr/share/luci/menu.d"
-          test -f "$MENU_SRC" || { echo "::error::找不到 $MENU_SRC"; exit 1; }
-          install -d "$MENU_DST"
-          cp -v "$MENU_SRC" "$MENU_DST/"
-          # 合法性校验：JSON 坏了会导致整个 LuCI 菜单加载失败
-          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); \
-                      print('menu override ok, %d nodes: %s' % (len(d), ', '.join(d)))" \
-                "$MENU_DST/zzz-luci-menu-titles.json"
-
-          {
-            echo "MAOFAN_SHA=$(git -C src-maofan rev-parse --short=7 HEAD)"
-            echo "ADGUARDHOME_SHA=$(git -C src-adguardhome rev-parse --short=7 HEAD)"
-            echo "SHELLCRASH_SHA=$(git -C src-shellcrash rev-parse --short=7 HEAD)"
-          } >> "$GITHUB_ENV"
-
-          echo "--- package/zthird"
-          find ZWRT/package/zthird -maxdepth 2 -name Makefile | sort
-
-      - name: Verify upstream is unmodified
-        working-directory: ZWRT
-        run: |
-          if ! git diff --quiet; then
-            echo "::error::上游源码被修改，违背纯上游编译原则"
-            git diff --stat
-            exit 1
-          fi
-          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-            echo "::error::工作树有已跟踪文件的改动"
-            git status --short --untracked-files=no
-            exit 1
-          fi
-          echo "✓ 上游已跟踪文件零改动（新增内容全部在未跟踪的 package/zthird/ 下）"
-
-      - name: Configure native updater for this firmware channel
-        working-directory: ZWRT
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("package/utils/fwupdate/files/fwupdate.uc")
-          s = p.read_text()
-          old_cfg = "\t\tapi_url: s.api_url,"
-          new_cfg = "\t\tapi_url: s.api_url,\n\t\trelease_prefix: s.release_prefix,"
-          old_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases/latest', cfg.repo);"
-          new_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases?per_page=100', cfg.repo);"
-          old_rel = "\tlet rel = err ? null : read_json(out);"
-          new_rel = """\tlet rel = err ? null : read_json(out);
-          if (!err && type(rel) == 'array') {
-          \tlet selected = null;
-          \tfor (let item in rel) {
-          \t\tif (cfg.release_prefix ? index(item.tag_name || '', cfg.release_prefix) == 0 : !selected) {
-          \t\t\tselected = item;
-          \t\t\tif (cfg.release_prefix) break;
-          \t\t}
-          \t}
-          \trel = selected;
-          }"""
-          old_status = """\t\telse
-          \t\t\tupdate = (img.parsed.hash == fw.parsed.hash) ? 'current' : 'different';"""
-          new_status = """\t\telse if (img.parsed.hash == fw.parsed.hash)
-          \t\t\tupdate = 'current';
-          \t\telse
-          \t\t\tupdate = (img.parsed.revision == cfg.ignore) ? 'ignored' : 'available';"""
-          for old, new, label in [(old_cfg,new_cfg,"config"),(old_url,new_url,"release URL"),(old_rel,new_rel,"release selection"),(old_status,new_status,"same-revision hash comparison")]:
-              if old not in s:
-                  raise SystemExit("Cannot patch fwupdate: missing " + label)
-              s = s.replace(old, new, 1)
-          p.write_text(s)
-          print("fwupdate now filters releases by release_prefix")
-          PY
-          grep -n -E 'release_prefix|releases\?per_page' package/utils/fwupdate/files/fwupdate.uc
-
-      - name: Verify PON critical patches present
-        working-directory: ZWRT
-        run: |
-          # 背景：2026-12-13 的 r0-d3e7302 固件在本机 F7005MV3 上表现为 PON 卡在 O3、
-          # PLOAM tx=0（上行完全发不出去）、OMCI 无交互。上游随后修了三处：
-          #   562de7e zte-pon: fix single-BoB XG-PON O3 laser TX blackout (#215)
-          #   05062f7 zte-pon: add idempotent GPON O3 TX/SN-alloc self-heal guard (#229)
-          #   55416e4 zte: clk, pon: serialize CPU PLL/A53 mux with PON SerDes reconfig
-          # 这里做存在性断言，防止将来 pin 到旧提交或上游回退时又编出卡 O3 的固件。
-          P=target/linux/zte/patches-7.3/738-net-zx279133-gpon-dual-bob-and-omci-crc.patch
-          test -f "$P" || { echo "::error::缺少 PON 主补丁 $P"; exit 1; }
-
-          FAIL=0
-          # 这些标记都实际出现在 562de7e/05062f7 改动后的补丁里（已逐个核对计数）：
-          #   sn_alloc_en        SN 分配使能，O3 上行能否发出包的关键
-          #   tx_enabled         发送使能
-          #   0x940cc            BWmap 里 SN grant 广播槽（05062f7 曝光的诊断寄存器）
-          #   aux_gpon_tx_synced 双 BOSA 辅助通道 TX 同步
-          #   serdes_live        cold-boot 时保护 serdes_isolate 的标志
-          # 注意不要写 burst_en —— 该词在补丁里根本不存在，会误判成缺失。
-          for pat in sn_alloc_en tx_enabled aux_gpon_tx_synced serdes_live 0x940cc; do
-            if grep -q "$pat" "$P"; then
-              echo "OK   PON 补丁含 $pat"
-            else
-              echo "MISS PON 补丁缺 $pat（可能回退到有 O3 laser TX blackout 的版本）"
-              FAIL=1
-            fi
-          done
-
-          # CPU PLL / SerDes 竞态修复在 clk 补丁里
-          C=target/linux/zte/patches-7.3/100-clk-zx279133.patch
-          if [ -f "$C" ] && grep -q 'cpu_pll_transition' "$C"; then
-            echo "OK   clk 补丁含 cpu_pll_transition（SerDes 竞态修复）"
-          else
-            echo "::warning::clk 补丁未见 cpu_pll_transition，可能缺少 PON SerDes 与 CPU PLL 的串行化修复"
-          fi
-
-          test "$FAIL" -eq 0 || { echo "::error::PON 关键修复缺失，停止构建"; exit 1; }
-          echo "✓ PON 关键补丁齐全"
-
-      - name: Repair luci feed pin only if it is gone upstream
-        working-directory: ZWRT
-        run: |
-          # 上游 pins fxfall/luci 到某个 commit。历史上 master 分支 pin 的
-          # 960e733f 曾被 force-push 抹掉（feeds update 报 upload-pack: not
-          # our ref），所以这里做一次探测：pin 还在就原样保留（可复现），
-          # 只有确实取不到时才回退到远端分支 HEAD。
-          # 仅调整构建配置（feeds 版本指向），不动任何源码。
-          line=$(grep -E '^src-git luci ' feeds.conf.default)
-          echo "current: $line"
-          url=$(printf '%s\n' "$line" | awk '{print $3}' | sed 's/\^.*//')
-          pin=$(printf '%s\n' "$line" | sed -n 's/.*\^\([0-9a-f]\{7,\}\).*/\1/p')
-
-          if [ -z "$pin" ]; then
-            echo "上游未 pin luci，跟随远端默认分支"
-          else
-            # ls-remote 只列分支/标签，列不出普通提交，所以用 fetch 探测 ——
-            # 这正是 feeds 实际取包的方式，能取到就说明 pin 有效。
-            # 注意 git 不接受缩写 SHA 作 fetch 目标，短 pin 无法探测，一律保留。
-            probe=$(mktemp -d)
-            if [ "${#pin}" -lt 40 ]; then
-              echo "✓ luci pin ${pin} 是缩写形式，无法探测，原样保留"
-            elif git -C "$probe" init -q 2>/dev/null && \
-                 git -C "$probe" fetch --depth 1 --no-tags "$url" "$pin" >/dev/null 2>&1; then
-              echo "✓ luci pin ${pin} 可取到，保持不变（可复现）"
-            else
-              echo "::warning::luci pin ${pin} 已无法取到（可能被 force-push 抹掉），回退到分支 HEAD"
-              head_sha=$(git ls-remote "$url" refs/heads/master refs/heads/main 2>/dev/null \
-                         | head -n1 | cut -f1)
-              test -n "$head_sha" || { rm -rf "$probe"; echo "::error::无法解析 ${url} 的分支 HEAD"; exit 1; }
-              sed -i -E "s|^src-git luci ${url}\^[0-9a-f]+$|src-git luci ${url}^${head_sha}|" feeds.conf.default
-              grep "src-git luci" feeds.conf.default
-              grep -q "${url}\^${head_sha}" feeds.conf.default \
-                || { rm -rf "$probe"; echo "::error::luci feed pin 改写失败"; exit 1; }
-              echo "已改写为 ${head_sha}"
-            fi
-            rm -rf "$probe"
-          fi
-
-      - name: Update and install feeds
-        working-directory: ZWRT
-        run: |
-          ./scripts/feeds update -a
-
-          # AdGuard Home：同步 OpenWrt packages 官方 v1.0.2 打包定义（源码与前端哈希均已核验）。
-          # 核心二进制仍由官方 AdGuardTeam/AdGuardHome 源码编译；不使用第三方预编译核心。
-          # 只保留核心包的二进制、运行所需 capabilities/sysctl；服务配置与 init
-          # 统一交给 luci-app-adguardhome 的 /etc/init.d/AdGuardHome，避免大小写两套服务并存。
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("feeds/packages/net/adguardhome/Makefile")
-          s = p.read_text()
-          replacements = [
-              ("PKG_VERSION:=1.0.0", "PKG_VERSION:=1.0.2"),
-              ("PKG_HASH:=fb7b67a40bcd81063cf0f7fbc5c27cd5ae71cc6434a4b5342885ebb3e51586d6",
-               "PKG_HASH:=9d50be5eec8527b6fe4cdb62f7e9a7329964698625056688cb2ab5daab6cc29b"),
-              ("FRONTEND_HASH:=70537426c7438ccce1f0997843676042bd01a7fa09cd5cd1a464bcb9e65152c5",
-               "FRONTEND_HASH:=aac615d53d86b821038937614b1746193fb1e7a92eb1a11943580476d9a16c92"),
-          ]
-          for old, new in replacements:
-              if old in s:
-                  s = s.replace(old, new, 1)
-              elif new not in s:
-                  raise SystemExit("AdGuardHome package definition changed unexpectedly; missing: " + old)
-          # 核心包不再安装第二套 UCI 配置/init/uci-defaults；LuCI app 是唯一服务管理器。
-          s = s.replace("/etc/adguardhome/adguardhome.yaml\n/etc/config/adguardhome\n", "")
-          s = s.replace("\t$(INSTALL_DIR) $(1)/etc/config\n\t$(INSTALL_CONF) ./files/adguardhome.conf $(1)/etc/config/adguardhome\n", "")
-          s = s.replace("\t$(INSTALL_DIR) $(1)/etc/init.d\n\t$(INSTALL_BIN) ./files/adguardhome.init $(1)/etc/init.d/adguardhome\n", "")
-          s = s.replace("\t$(INSTALL_DIR) $(1)/etc/uci-defaults\n\t$(INSTALL_BIN) ./files/adguardhome.defaults $(1)/etc/uci-defaults/adguardhome\n", "")
-          if "/etc/init.d/adguardhome" in s or "/etc/config/adguardhome" in s:
-              raise SystemExit("AdGuardHome duplicate lowercase service/config still present in package recipe")
-          if "PKG_VERSION:=1.0.2" not in s or "PKG_HASH:=9d50be5eec8527b6fe4cdb62f7e9a7329964698625056688cb2ab5daab6cc29b" not in s or "FRONTEND_HASH:=aac615d53d86b821038937614b1746193fb1e7a92eb1a11943580476d9a16c92" not in s:
-              raise SystemExit("AdGuardHome v1.0.2 version/hash verification failed")
-          p.write_text(s)
-          print("✓ AdGuardHome core pinned to official v1.0.2 source + frontend hashes")
-          print("✓ lowercase adguardhome init/config/defaults removed; LuCI service owns lifecycle")
-          PY
-
-          ./scripts/feeds install -a
-
-          # Mosquitto 2.0.23 在上游源包静默重发布后更换了文件名/哈希；
-          # 同步 immortalwrt/packages 当前已修正的源包定义，避免旧 feed pin 校验失败。
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("feeds/packages/net/mosquitto/Makefile")
-          s = p.read_text()
-          old = """PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-          PKG_SOURCE_URL:=https://mosquitto.org/files/source/
-          PKG_HASH:=47d66fc98d9f8714bdc700dfe690dbe80c9fbe93c00a21b04dc61d00e1667b34"""
-          new = """PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-rebuild1.tar.gz
-          PKG_SOURCE_URL_FILE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-          PKG_SOURCE_URL:=https://mosquitto.org/files/source/
-          PKG_HASH:=dc815cbd9f27db2fa7fcb06390f7ec1d65b5300827f4c1c7402e62ce9cfd5660"""
-          if old not in s:
-              if new in s:
-                  print("Mosquitto source definition already current")
-              else:
-                  raise SystemExit("Unexpected Mosquitto Makefile; refusing blind edit")
-          else:
-              p.write_text(s.replace(old, new, 1))
-              print("Mosquitto source definition updated to verified rebuild1 digest")
-          PY
-
-      - name: Restore ccache & dl cache
-        uses: actions/cache@v4
-        with:
-          # 缓存两样：
-          #   ZWRT/dl      —— 源码压缩包，省下载时间
-          #   ZWRT/.ccache —— 编译出的目标文件，省编译时间（真正的大头）
-          #
-          # ⚠️ 绝不能缓存 ZWRT/dl/go-mod-cache！
-          # 它是 Go 的模块缓存，含摘要与目录结构状态。跨环境恢复后
-          # go 会认为模块「已存在」而跳过下载，但实际文件可能残缺，
-          # 于是 dae 编译时出现大量：
-          #   no required module provides package .../internal/xxx
-          #   module ... found, but does not contain package ...
-          #   build constraints exclude all Go files in .../pkg/cert
-          # 这些报错看着像源码问题，其实是缓存污染。
-          # 因此下面改用 path 列表 + 构建前清理来保证干净。
-          path: |
-            ZWRT/dl
-            ZWRT/.ccache
-          key: zwrt-${{ env.DEVICE }}-${{ env.VARIANT }}-${{ hashFiles('.github/workflows/build-f7005mv3-full.yml') }}-${{ github.run_id }}
-          restore-keys: |
-            zwrt-${{ env.DEVICE }}-${{ env.VARIANT }}-${{ hashFiles('.github/workflows/build-f7005mv3-full.yml') }}-
-            zwrt-${{ env.DEVICE }}-${{ env.VARIANT }}-
-            zwrt-${{ env.DEVICE }}-
-
-      - name: Purge poisoned Go module cache
-        working-directory: ZWRT
-        run: |
-          # actions/cache 无法排除子目录，只能在恢复后删除。
-          # go-mod-cache 会污染 Go 的模块解析，必须每次构建前清掉，
-          # 让它从 dl/ 里的源码压缩包与网络重新拉取。
-          if [ -d dl/go-mod-cache ]; then
-            echo "清理 dl/go-mod-cache（$(du -sh dl/go-mod-cache 2>/dev/null | cut -f1)）"
-            rm -rf dl/go-mod-cache
-          fi
-          mkdir -p dl/go-mod-cache
-          echo "✓ dl/go-mod-cache 已重置为空"
-          # 顺带清掉可能残留的模块锁
-          find dl -maxdepth 2 -name '*.lock' -o -maxdepth 2 -name '.lock' 2>/dev/null | head -5 || true
-
-      - name: Prepare ccache directory
-        run: |
-          mkdir -p ZWRT/.ccache
-          ccache --version | head -1
-          echo "CCACHE_DIR=$CCACHE_DIR"
-          ccache -s || true
-
-      - name: Configure ${{ env.DEVICE_LABEL }} + PlusCN 1.0 packages
-        working-directory: ZWRT
-        run: |
-          # 上游树有约 170 条 Kconfig 递归依赖，解析顺序偶尔会丢掉 prompt 被隐藏的符号，
-          # 所以配置阶段做一次符号校验 + 一次重试。
-          cat > .config <<EOF
-          CONFIG_TARGET_zte=y
-          CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
-          CONFIG_TARGET_ROOTFS_INITRAMFS=y
-          CONFIG_LUCI_LANG_zh_Hans=y
-
-          # 仅保留 ccache 所需的 DEVEL；不启用代理 / BPF 透明代理专用组件
-          CONFIG_DEVEL=y
-          CONFIG_CCACHE=y
-          CONFIG_BPF_TOOLCHAIN_HOST=y
-
-          # 猫饭面板：保留主题、首页仪表盘与原生后端
-          CONFIG_PACKAGE_luci-theme-maofan=y
-          CONFIG_PACKAGE_luci-app-maofan=y
-          CONFIG_PACKAGE_maofan-data=y
-          CONFIG_PACKAGE_maofan-stun=y
-          CONFIG_PACKAGE_ucode-mod-socket=y
-          CONFIG_PACKAGE_luci-mod-dashboard=y
-          # ZWRT 原生在线升级：LuCI 首页提示 + GitHub Release 校验升级
-          CONFIG_PACKAGE_fwupdate=y
-          CONFIG_PACKAGE_luci-app-fwupdate=y
-          # Home Assistant FaserF ha-openwrt v2.6.1：Ubus HTTP 接入及文件读取基础依赖
-          CONFIG_PACKAGE_uhttpd-mod-ubus=y
-          CONFIG_PACKAGE_rpcd-mod-file=y
-
-          # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
-          CONFIG_PACKAGE_mosquitto-ssl=y
-          CONFIG_PACKAGE_mosquitto-client-ssl=y
-          CONFIG_PACKAGE_luci-app-mosquitto=y
-          CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
-
-          # AdGuard Home 官方核心 v1.0.2 + 中文 LuCI 管理页；单一 LuCI 服务管理器，默认关闭且不接管 DNS
-          CONFIG_PACKAGE_adguardhome=y
-          CONFIG_PACKAGE_luci-app-adguardhome=y
-          CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
-
-          # ShellCrash 官方安装脚本需要 curl 下载运行文件；不预装代理内核/规则
-          CONFIG_PACKAGE_curl=y
-
-          # ShellCrash nftables TProxy：删除 Prism 后独立保留其原先自动引入的内核模块依赖
-          CONFIG_PACKAGE_kmod-nft-tproxy=y
-          CONFIG_PACKAGE_kmod-nft-socket=y
-          # UPnP：仅 nftables 后端，默认配置保持 enabled=0
-          CONFIG_PACKAGE_miniupnpd-nftables=y
-          CONFIG_PACKAGE_luci-app-upnp=y
-          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
-          # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
-          # CONFIG_PACKAGE_luci-app-prism is not set
-          # CONFIG_PACKAGE_luci-app-lumen is not set
-          # CONFIG_PACKAGE_luci-app-wolmon is not set
-          # CONFIG_PACKAGE_luci-app-flowproxy is not set
-
-          EOF
-
-          check() {
-            echo "--- 关键符号"
-            grep -E '^CONFIG_(TARGET_zte|DEVEL|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|PACKAGE_(luci-app|luci-theme|luci-i18n))' .config | sort
-            echo "--- 逐个校验"
-            FAIL=0
-            for sym in \
-              CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE} \
-              CONFIG_TARGET_ROOTFS_INITRAMFS \
-              CONFIG_LUCI_LANG_zh_Hans \
-              CONFIG_PACKAGE_luci-theme-maofan \
-              CONFIG_PACKAGE_luci-app-maofan \
-              CONFIG_PACKAGE_maofan-data \
-              CONFIG_PACKAGE_maofan-stun \
-              CONFIG_PACKAGE_ucode-mod-socket \
-              CONFIG_PACKAGE_luci-mod-dashboard \
-              CONFIG_PACKAGE_fwupdate \
-              CONFIG_PACKAGE_luci-app-fwupdate \
-              CONFIG_PACKAGE_uhttpd-mod-ubus \
-              CONFIG_PACKAGE_rpcd-mod-file \
-              CONFIG_PACKAGE_mosquitto-ssl \
-              CONFIG_PACKAGE_mosquitto-client-ssl \
-              CONFIG_PACKAGE_luci-app-mosquitto \
-              CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn \
-              CONFIG_PACKAGE_adguardhome \
-              CONFIG_PACKAGE_luci-app-adguardhome \
-              CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn \
-              CONFIG_PACKAGE_curl \
-              CONFIG_PACKAGE_miniupnpd-nftables \
-              CONFIG_PACKAGE_luci-app-upnp \
-              CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
-              CONFIG_PACKAGE_kmod-nft-tproxy \
-              CONFIG_PACKAGE_kmod-nft-socket \
-              CONFIG_CCACHE \
-              CONFIG_BPF_TOOLCHAIN_HOST
-            do
-              if grep -qx "${sym}=y" .config; then
-                echo "OK   ${sym}"
-              else
-                echo "MISS ${sym}"
-                FAIL=1
-              fi
-            done
-            if grep -qx 'CONFIG_USE_LLVM_BUILD=y' .config; then
-              echo "BAD  回退到源码编译 LLVM（CONFIG_USE_LLVM_BUILD=y），会多花一小时"
-              FAIL=1
-            fi
-            return $FAIL
-          }
-
-          make defconfig 2>&1 | tee defconfig.log
-          echo "--- defconfig WARNING"
-          grep -i '^warning' defconfig.log || echo "(无)"
-
-          if ! check; then
-            echo "==> 第一轮有符号被 Kconfig 丢弃，追加后重跑一次 defconfig"
-            cat >> .config <<EOF
-          CONFIG_LUCI_LANG_zh_Hans=y
-          CONFIG_DEVEL=y
-          CONFIG_CCACHE=y
-          CONFIG_BPF_TOOLCHAIN_HOST=y
-          # 猫饭面板：保留主题、首页仪表盘与原生后端
-          CONFIG_PACKAGE_luci-theme-maofan=y
-          CONFIG_PACKAGE_luci-app-maofan=y
-          CONFIG_PACKAGE_maofan-data=y
-          CONFIG_PACKAGE_maofan-stun=y
-          CONFIG_PACKAGE_ucode-mod-socket=y
-          CONFIG_PACKAGE_luci-mod-dashboard=y
-          # Home Assistant FaserF ha-openwrt v2.6.1：Ubus HTTP 接入及文件读取基础依赖
-          CONFIG_PACKAGE_uhttpd-mod-ubus=y
-          CONFIG_PACKAGE_rpcd-mod-file=y
-
-          # Mosquitto MQTT 服务端（启用 TLS）及 LuCI 管理界面、简体中文翻译
-          CONFIG_PACKAGE_mosquitto-ssl=y
-          CONFIG_PACKAGE_mosquitto-client-ssl=y
-          CONFIG_PACKAGE_luci-app-mosquitto=y
-          CONFIG_PACKAGE_luci-i18n-mosquitto-zh-cn=y
-          CONFIG_PACKAGE_adguardhome=y
-          CONFIG_PACKAGE_luci-app-adguardhome=y
-          CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
-          CONFIG_PACKAGE_curl=y
-          CONFIG_PACKAGE_miniupnpd-nftables=y
-          CONFIG_PACKAGE_luci-app-upnp=y
-          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
-          CONFIG_PACKAGE_kmod-nft-tproxy=y
-          CONFIG_PACKAGE_kmod-nft-socket=y
-          # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
-          # CONFIG_PACKAGE_luci-app-prism is not set
-          # CONFIG_PACKAGE_luci-app-lumen is not set
-          # CONFIG_PACKAGE_luci-app-wolmon is not set
-          # CONFIG_PACKAGE_luci-app-flowproxy is not set
-          EOF
-            make defconfig 2>&1 | tee -a defconfig.log
-            if ! check; then
-              echo "::error::关键符号第二轮仍未生效，停止构建（见 defconfig.log）"
-              exit 1
-            fi
-          fi
-          echo "✓ 全部关键符号就绪"
-          echo "ARCH=$(grep -oP '(?<=^CONFIG_TARGET_ARCH_PACKAGES=")[^"]+' .config || true)"
-
-      - name: Download sources
-        working-directory: ZWRT
-        run: |
-          make -j"$(nproc)" download
-          # 清掉下载失败留下的空/残缺文件，避免下次 ccache 命中后被误用
-          find dl -size -1024c -exec rm -f {} \; 2>/dev/null || true
-
-      - name: Build firmware
-        working-directory: ZWRT
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/ZWRT/.ccache
-        run: |
-          set -o pipefail
-          ccache -z || true
-
-          GO_MOD_CACHE="dl/go-mod-cache"
-          mkdir -p "$GO_MOD_CACHE"
-
-          # ---------------------------------------------------------------
-          # Go 模块缓存污染的兜底重试。
-          #
-          # 主修复在「Purge poisoned Go module cache」步骤：每次构建前清空
-          # dl/go-mod-cache，避免 actions/cache 恢复进来的残缺模块导致 dae
-          # 报 no required module / does not contain package /
-          # build constraints exclude all Go files。
-          #
-          # 这里保留一层兜底：万一污染在使用过程中再次产生（例如某次
-          # make download 中断留下了半个模块），失败时清空缓存再来一次。
-          # ---------------------------------------------------------------
-          module_broken() {
-            grep -qE 'no required module provides package|does not contain package|build constraints exclude all Go files' build.log 2>/dev/null
-          }
-
-          : > build.log
-          OK=0
-
-          echo "===== 第一次构建（并行）====="
-          if make -j"$(nproc)" 2>&1 | tee -a build.log; then
-            OK=1
-          else
-            echo "::warning::并行构建失败，用 -j1 重跑以拿到完整报错"
-            if make -j1 V=s 2>&1 | tee -a build.log; then
-              OK=1
-            fi
-          fi
-
-          if [ "$OK" -eq 0 ] && module_broken; then
-            echo "::warning::判定为 Go 模块缓存残缺 → 清空 go-mod-cache 后重试"
-            rm -rf "$GO_MOD_CACHE"
-            mkdir -p "$GO_MOD_CACHE"
-            echo "===== 清缓存后重新下载并构建 ====="
-            if make -j"$(nproc)" download 2>&1 | tee -a build.log \
-               && make -j"$(nproc)" 2>&1 | tee -a build.log; then
-              OK=1
-            fi
-          fi
-
-          df -h /
-          echo "===== ccache 命中率 ====="
-          ccache -s || true
-
-          if [ "$OK" -eq 0 ]; then
-            echo "::error::构建失败，见上方 build.log 与随附产物"
-            exit 1
-          fi
-
-      - name: Verify image packages
-        working-directory: ZWRT
-        run: |
-          man=$(find bin/targets -type f -name '*.manifest' ! -path '*/packages/*' | sort | head -1)
-          echo "manifest: $man"
-          test -f "$man" || { echo "::error::没找到 manifest"; exit 1; }
-          for p in \
-            luci-theme-maofan luci-app-maofan maofan-data maofan-stun luci-mod-dashboard \
-            mosquitto-ssl mosquitto-client-ssl luci-app-mosquitto luci-i18n-mosquitto-zh-cn \
-            adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
-            miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
-            curl \
-            kmod-nft-tproxy kmod-nf-tproxy kmod-nft-socket \
-            fwupdate luci-app-fwupdate
-          do
-            if grep -qE "^${p} " "$man"; then
-              echo "OK   镜像包含 $p"
-            else
-              echo "::error::镜像里没有 $p"
-              exit 1
-            fi
-          done
-
-          # 核心版本验收：不能只检查包名，必须确认最终镜像确实带入官方 v1.0.2。
-          if grep -qE '^adguardhome[[:space:]]+-[[:space:]]+1\.0\.2([.-]|$)' "$man"; then
-            echo "OK   镜像内 AdGuard Home 核心版本为官方 v1.0.2"
-          else
-            echo "::error::镜像内 AdGuard Home 核心不是官方 v1.0.2"
-            grep -E '^adguardhome[[:space:]]' "$man" || true
-            exit 1
-          fi
-
-          # 反向验收：用户实测无用的组件不得进入最终固件镜像。
-          for p in \
-            lucky luci-app-lucky luci-i18n-lucky-zh-cn \
-            tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-            nlbwmon luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
-            mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn \
-            v2ray-geoip v2ray-geosite geo2txt
-          do
-            if grep -qE "^${p} " "$man"; then
-              echo "::error::最终镜像意外包含已移除组件 $p"
-              exit 1
-            else
-              echo "OK   镜像未包含已移除组件 $p"
-            fi
-          done
-
-          # 反向验收：四个明确排除的插件任何一个进入最终镜像，都必须让构建失败。
-          for p in luci-app-prism luci-app-lumen luci-app-wolmon luci-app-flowproxy; do
-            if grep -qE "^${p} " "$man"; then
-              echo "::error::最终镜像意外包含禁用插件 $p"
-              exit 1
-            else
-              echo "OK   镜像未包含禁用插件 $p"
-            fi
-          done
-
-      - name: Collect images
-        working-directory: ZWRT
-        run: |
-          mkdir -p ../out
-          find bin/targets -type f -print | sort
-          find bin/targets -type f \( -name '*sysupgrade*' -o -name '*.itb' \
-            -o -name 'sha256sums' -o -name '*.manifest' -o -name 'profiles.json' \) \
-            -exec cp -v {} ../out/ \;
-          ls -lh ../out
-          du -sh ../out
-          echo "IMAGE_COUNT=$(find ../out -type f | wc -l)" >> "$GITHUB_ENV"
-
-      - name: Prepare native online-upgrade asset
-        working-directory: ZWRT
-        run: |
-          set -eu
-          RELEASE_FILE=$(find build_dir/target-* -path '*/etc/openwrt_release' -type f | head -n 1)
-          test -n "$RELEASE_FILE" || { echo "::error::找不到构建根文件系统的 /etc/openwrt_release"; exit 1; }
-          REV=$(awk -F"'" '/^DISTRIB_REVISION=/{print $2; exit}' "$RELEASE_FILE")
-          echo "DISTRIB_REVISION=$REV"
-          if ! printf '%s\n' "$REV" | grep -Eq '^r[0-9]+(\+[0-9]+)?-[0-9a-f]+$'; then
-            echo "::error::DISTRIB_REVISION 不符合 fwupdate 识别格式：$REV"
-            cat "$RELEASE_FILE"
-            exit 1
-          fi
-          SYSUPGRADE=$(find bin/targets -type f -name '*sysupgrade.bin' | head -n 1)
-          test -n "$SYSUPGRADE" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
-          cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$REV.bin"
-          sha256sum "../out/f7005mv3-sysupgrade-$REV.bin"
-          echo "✓ 已生成 fwupdate 可识别的唯一升级资产：f7005mv3-sysupgrade-$REV.bin"
-
-      - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: zwrt-${{ env.DEVICE_LABEL }}-${{ env.VARIANT }}-${{ env.UPSTREAM_SHA }}
-          path: out/
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload build log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log-${{ github.run_number }}
-          path: |
-            ZWRT/build.log
-            ZWRT/defconfig.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Publish release
-        if: success()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CUSTOM_TAG: ${{ inputs.tag }}
-          REPO: ${{ github.repository }}
-        run: |
-          # 防止较早排队的旧构建在新提交之后发布过期固件。
-          CURRENT_SHA=$(gh api "repos/${REPO}/commits/${GITHUB_REF_NAME}" --jq '.sha')
-          if [ "$CURRENT_SHA" != "$GITHUB_SHA" ]; then
-            echo "::warning::分支已有更新提交，当前旧构建不发布 Release"
-            exit 0
-          fi
-          TAG="${RELEASE_TAG}"
-          test -n "$TAG" || { echo "::error::固件镜像中未生成 RELEASE_TAG"; exit 1; }
-
-          ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
-          NOTES=$(cat <<EOF
-          **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 MQTT、AdGuard Home 与 UPnP。
-
-          | 项目 | 内容 |
-          |---|---|
-          | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) \`${UPSTREAM_FULL_SHA}\` |
-          | 设备 | \`${DEVICE}\`（ZTE ZXHN F7005MV3） |
-          | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
-
-          | 镜像版本 | `${RELEASE_TAG}` |
-          | 镜像构建时间 | `${BUILD_TIME_BEIJING}`（北京时间，已写入 /etc/openwrt_release） |
-          | 本仓库源码 Commit | `${REPO_SHA}` |
-
-          ### 保留内容
-          - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
-          - 猫饭主题与首页面板（\`luci-theme-maofan\`、\`luci-app-maofan\`、\`maofan-data\`、\`maofan-stun\`）。
-
-          ### PlusCN 增加
-          - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
-          - Mosquitto MQTT Broker、客户端工具、LuCI 管理页及简体中文。
-          - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
-          - ShellCrash 官方安装脚本（\`shellcrash-install\`）；只内置安装脚本，不打包 ShellCrash 运行文件、Mihomo / Sing-box 核心或规则库，首次安装时再从官方源下载。
-          - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
-
-          不打包 Prism / FlowProxy / dae、ShellCrash 代理内核、规则库、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 安装脚本已内置，执行 \`shellcrash-install\` 后按提示安装；代理内核仍由用户自行下载。
-
-          ### 产物
-          ${ASSETS}
-
-          \`*sysupgrade.bin\` 用于网页升级，\`*initramfs.itb\` 用于 TTL/TFTP 内存引导。
-          刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
-          EOF
-          )
-
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            echo "release $TAG 已存在，覆盖资产"
-            gh release upload "$TAG" out/* --repo "$REPO" --clobber
-          else
-            gh release create "$TAG" out/* --repo "$REPO" \
-              --title "ZWRT ${DEVICE_LABEL} ${VARIANT} ${TAG}" \
-              --notes "$NOTES" \
-              --target "$GITHUB_SHA"
-          fi
-          echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Keep newest 3 PlusCN releases
-        if: success()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          # 仅清理 PlusCN 自己的 tag，绝不触碰 full / plus / plain 版本。
-          prefix="zwrt-${DEVICE_LABEL}-${VARIANT}-"
-          gh api --paginate "repos/${REPO}/releases?per_page=100" \
-            --jq '.[].tag_name' \
-            | awk -v prefix="${prefix}" 'index($0, prefix) == 1' \
-            | sort \
-            | head -n -3 \
-            | while read -r tag; do
-                echo "删除旧 PlusCN Release: $tag"
-                gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes
-              done
-          echo "PlusCN 清理完成：仅保留最新 3 份"
-
-      - name: Summary
-        if: always()
-        run: |
-          {
-            printf '%s\n' "### ZWRT ${DEVICE_LABEL} / ${VARIANT}"
-            printf '%s\n' ""
-            printf '%s\n' "- 上游: ${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}"
-            printf '%s\n' "- 设备: ${DEVICE}"
-            printf '%s\n' "- 主题: luci-theme-maofan"
-            printf '%s\n' "- MQTT: Mosquitto + LuCI 中文页"
-            printf '%s\n' "- DNS: AdGuard Home（默认不接管 DNS）"
-            printf '%s\n' "- UPnP: miniupnpd nftables（默认关闭）"
-            printf '%s\n' "- ShellCrash: 仅内置官方安装脚本，内核/规则需自行下载"
-            printf '%s\n' "- 结果: ${{ job.status }}"
-            printf '%s\n' "- 产物数: ${IMAGE_COUNT:-0}"
-            printf '%s\n' "- Release: ${RELEASE_TAG:-（未发布）}"
-          } >> "$GITHUB_STEP_SUMMARY"
+ build:
+ runs-on: ubuntu-24.04
+ timeout-minutes: 355
+ env:
+ # OpenWrt 构建系统把 ccache 目录放在源码树根 .ccache（需 CONFIG_CCACHE=y）
+ CCACHE_DIR: ${{ github.workspace }}/ZWRT/.ccache
+
+ steps:
+ # 本工作流不用 actions/checkout 的默认行为来拿上游（上游是手动 clone 到 ZWRT/），
+ # 但 files/ 目录（菜单改名 JSON 等本仓库自带的覆盖文件）必须能从工作区读到。
+ # 所以这里把本仓库检出到 GITHUB_WORKSPACE，供后续步骤用 $GITHUB_WORKSPACE/files/ 引用。
+ - name: Checkout this repository
+ uses: actions/checkout@v4
+ with:
+ path: .
+
+ - name: Show runner resources
+ run: |
+ nproc
+ free -h
+ df -h /
+
+ - name: Free disk space
+ run: |
+ sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+ /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+ /opt/az /usr/share/swift \
+ /usr/local/go /usr/lib/jvm /usr/lib/mono /opt/microsoft
+ sudo apt-get clean
+ df -h /
+
+ - name: Drop third-party apt sources
+ run: |
+ # ubuntu-24.04 runner 预装了若干第三方源（packages.microsoft.com、
+ # apt.llvm.org、dl.google.com 等）。这些源对我们完全无用，但只要其中
+ # 任意一个返回错误（实测 packages.microsoft.com 对 noble 返回 403），
+ # 整个 `apt-get update` 就会失败、连带 apt-get install 中止。
+ # 关键：**不能无差别删除** sources.list.d 下的所有文件 ——
+ # ubuntu 24.04 的官方源就是 deb822 格式的
+ # /etc/apt/sources.list.d/ubuntu.sources，删了就没有源可用了。
+ # 因此按白名单只删已知第三方源。
+ echo "--- 移除前 ---"
+ ls -1 /etc/apt/sources.list.d/ 2>/dev/null || echo "(空)"
+
+ for f in \
+ packages-microsoft-prod.sources \
+ packages-microsoft-prod.list \
+ microsoft-prod.list \
+ microsoft-prod.sources \
+ azure-cli.list \
+ azure-cli.sources \
+ google-chrome.list \
+ google-chrome.sources \
+ google-cloud-sdk.list \
+ google-cloud-sdk.sources \
+ llvm-toolchain-noble.list \
+ llvm-toolchain-noble-*.list \
+ devel.list \
+ mongodb-org-*.list \
+ nodesource.list \
+ nodesource.sources \
+ docker.list \
+ docker.sources \
+ influxdata.list \
+ ondrej-ubuntu-php-noble.list
+ do
+ p="/etc/apt/sources.list.d/$f"
+ if [ -e "$p" ]; then
+ echo " remove $f"
+ sudo rm -f "$p" || true
+ fi
+ done
+ # llvm-toolchain-* 通配（版本号不固定）
+ sudo sh -c 'rm -f /etc/apt/sources.list.d/llvm-toolchain-*.list' 2>/dev/null || true
+ sudo sh -c 'rm -f /etc/apt/sources.list.d/*.list.save' 2>/dev/null || true
+
+ echo "--- 移除后（应保留 ubuntu 官方源）---"
+ ls -1 /etc/apt/sources.list.d/ 2>/dev/null || echo "(空)"
+ echo "--- 确认官方源仍存在 ---"
+ if ls /etc/apt/sources.list.d/ubuntu.sources >/dev/null 2>&1; then
+ echo "OK ubuntu.sources 保留（deb822 官方源）"
+ grep -E '^(URIs|Suites):' /etc/apt/sources.list.d/ubuntu.sources | head -4 || true
+ elif grep -qE '^deb ' /etc/apt/sources.list 2>/dev/null; then
+ echo "OK /etc/apt/sources.list 里有官方源"
+ else
+ echo "::error::找不到 ubuntu 官方源，apt 将无法工作"
+ exit 1
+ fi
+
+ - name: Install build dependencies
+ run: |
+ # 只更新 ubuntu 官方源；第三方源已在上一步按白名单移除。
+ # 仍加容错：即使某个源临时 5xx，也让后续 install 继续（install 本身也会
+ # 在需要时重新拉索引）。真正的失败判定放在 install 那一步。
+ sudo apt-get update || echo "::warning::apt-get update 有源失败，继续尝试安装"
+ # 依赖清单对齐上游 fxfall/ZWRT issue #269（ubuntu-24.04 实测可用）。
+ # 注意：python3-distutils 在 24.04 已移除，改由 python3-setuptools 提供。
+ # 分两批安装，避免个别非核心包在新版镜像里改名/移除就整体失败：
+ # 核心包 —— 缺任何一个都无法编译，失败即中止
+ # 可选包 —— 装不上只告警（ack/antlr3/upx-ucl 等上游清单里的老包，新版可能已迁移）
+ CORE_PKGS="build-essential bison flex gawk gettext git libncurses-dev \
+ libssl-dev python3 python3-setuptools rsync unzip zlib1g-dev file wget curl \
+ ca-certificates subversion libelf-dev swig time patch autoconf automake \
+ autopoint bzip2 libtool pkg-config libzstd-dev cpio device-tree-compiler \
+ lzma xz-utils ccache clang llvm lld dwarves cmake ninja-build \
+ squashfs-tools python3-pyelftools gcc-multilib g++-multilib libc6-dev-i386 \
+ zstd upx-ucl vim-common xmlto xsltproc"
+
+ # xxd 放可选：它由 vim-common 提供，而 vim-common 的某个具体版本
+ # （实测 xxd_9.1.0016-1ubuntu7.22）曾被 Ubuntu 从 security 池下架，
+ # 导致 apt 索引指向的 .deb 404。OpenWrt 编译并不需要 xxd，
+ # 没必要因为一个可选工具让整轮构建中止。
+ OPT_PKGS="ack antlr3 asciidoc binutils gperf haveged help2man intltool \
+ lib32gcc-s1 libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+ libpython3-dev libreadline-dev libyaml-dev p7zip p7zip-full pkgconf \
+ python3-pip python3-ply python3-docutils qemu-utils re2c scons \
+ texinfo uglifyjs xxd"
+
+ echo "=== 安装核心依赖 ==="
+ # shellcheck disable=SC2086
+ # --fix-missing：个别 .deb 被上游下架时仍把其余包装完，
+ # 再配合下面的重试逻辑处理真正缺的关键项。
+ sudo apt-get install -y --no-install-recommends --fix-missing $CORE_PKGS \
+ || { echo "::error::核心依赖安装失败"; exit 1; }
+
+ echo "=== 安装可选依赖（失败不中止）==="
+ # shellcheck disable=SC2086
+ sudo apt-get install -y --no-install-recommends $OPT_PKGS \
+ || echo "::warning::部分可选依赖未能安装，通常不影响编译"
+
+ echo "--- 关键工具自检 ---"
+ for t in ccache cmake ninja mksquashfs gcc make python3; do
+ printf '%-12s ' "$t"
+ command -v "$t" >/dev/null 2>&1 && (command -v "$t") || echo "MISSING"
+ done
+ ccache --version | head -1
+ df -h /
+
+ - name: Check host LLVM / BPF toolchain
+ run: |
+ echo "--- eBPF 需要 clang>=12 及 llc/opt/llvm-dis/llvm-strip"
+ clang --version | head -1
+ for t in clang llc opt llvm-dis llvm-strip; do
+ printf '%-12s %s\n' "$t" "$(command -v $t || echo MISSING)"
+ done
+ pahole --version || true
+
+ - name: Clone upstream ${{ env.UPSTREAM }}
+ run: |
+ git clone --depth 1 --branch "$UPSTREAM_REF" "https://github.com/$UPSTREAM.git" ZWRT
+ cd ZWRT
+ echo "UPSTREAM_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+ echo "UPSTREAM_FULL_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+ git log -1 --format='%H %ad %s' --date=iso
+
+ - name: Stamp firmware identity into image
+ working-directory: ZWRT
+ env:
+ CUSTOM_TAG: ${{ inputs.tag }}
+ run: |
+ # Capture one timestamp at build start and use it consistently in the image and Release.
+ BUILD_EPOCH=$(date -u +%s)
+ BUILD_TIME_BEIJING=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
+ BUILD_DATE=$(date -u +%Y%m%d)
+ REPO_SHA="${GITHUB_SHA}"
+ TAG="$CUSTOM_TAG"
+ if [ -z "$TAG" ]; then
+ TAG="zwrt-F7005MV3-pluscn-1.0-${BUILD_DATE}-${UPSTREAM_SHA}"
+ fi
+
+ {
+ echo "BUILD_EPOCH=$BUILD_EPOCH"
+ echo "BUILD_TIME_BEIJING=$BUILD_TIME_BEIJING"
+ echo "BUILD_DATE=$BUILD_DATE"
+ echo "REPO_SHA=$REPO_SHA"
+ echo "RELEASE_TAG=$TAG"
+ } >> "$GITHUB_ENV"
+
+ install -d files/etc
+ cat > files/etc/openwrt_release <<EOF
+ DISTRIB_ID='ZWRT'
+ DISTRIB_RELEASE='25.12-SNAPSHOT'
+ DISTRIB_REVISION='r0-${UPSTREAM_SHA}'
+ DISTRIB_TARGET='zte/zx279133'
+ DISTRIB_ARCH='aarch64_cortex-a53'
+ DISTRIB_DESCRIPTION='ZWRT F7005MV3 PlusCN 1.0 r0-${UPSTREAM_SHA} | Build: ${BUILD_TIME_BEIJING} Beijing | ${TAG}'
+ DISTRIB_TAINTS='no-all'
+ DISTRIB_BUILD_DATE='${BUILD_EPOCH}'
+ DISTRIB_BUILD_TIME='${BUILD_TIME_BEIJING} Beijing'
+ DISTRIB_BUILD_ID='${TAG}'
+ DISTRIB_BUILD_COMMIT='${REPO_SHA}'
+ DISTRIB_BUILD_UPSTREAM='${UPSTREAM_FULL_SHA}'
+ EOF
+
+ echo "=== Embedded firmware identity ==="
+ cat files/etc/openwrt_release
+ grep -q "DISTRIB_REVISION='r0-${UPSTREAM_SHA}'" files/etc/openwrt_release
+ grep -q "DISTRIB_BUILD_DATE='${BUILD_EPOCH}'" files/etc/openwrt_release
+ grep -q "DISTRIB_BUILD_ID='${TAG}'" files/etc/openwrt_release
+
+ - name: Fetch third-party packages
+ run: |
+ # 三方包按上游分支实时拉取；需要可复现就换成 --branch <tag> 或 ^<commit> 写法。
+ git clone --depth 1 --branch main https://github.com/huladabang/luci-theme-maofan.git src-maofan
+ git clone --depth 1 --branch main https://github.com/MinimaxFlora/luci-app-adguardhome.git src-adguardhome
+ git clone --depth 1 --branch dev https://github.com/juewuy/ShellCrash.git src-shellcrash
+
+ mkdir -p ZWRT/package/zthird
+
+ # ShellCrash：只把官方安装脚本放入固件；ShellCrash.tar.gz、Mihomo/Sing-box 核心和规则库均不打包。
+ install -d ZWRT/files/usr/bin
+ install -m 0755 src-shellcrash/install_en.sh ZWRT/files/usr/bin/shellcrash-install
+
+ # maoFan monorepo：主题 + 面板四件套一起取
+ # luci-theme-maofan 主题外壳（CSS/JS/模板）
+ # luci-app-maofan 注册 admin/dashboard -> maofan/overview 视图
+ # maofan-data ucode 后端 + maofan-collector 服务（app 硬依赖）
+ # maofan-stun C 写的 RFC 5780 NAT 探测（可选但强烈建议）
+ for p in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+ cp -a "src-maofan/packages/$p" "ZWRT/package/zthird/$p"
+ done
+
+
+ # AdGuard Home LuCI：带 zh_Hans 翻译；核心由 packages feed 的 adguardhome 提供。
+ cp -a src-adguardhome ZWRT/package/zthird/luci-app-adguardhome
+ rm -rf ZWRT/package/zthird/luci-app-adguardhome/.git \
+ ZWRT/package/zthird/luci-app-adguardhome/.github \
+ ZWRT/package/zthird/luci-app-adguardhome/docs
+ # 默认不启用服务，也不接管 dnsmasq / 53 端口。
+ sed -i "s/option redirect 'dnsmasq-upstream'/option redirect 'none'/" \
+ ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+ grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+ grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+ # AdGuardHome：修复实际工作目录权限，并让 sysupgrade 保留数据目录。
+ # 配置中的真实路径为 /etc/AdGuardHome（大小写敏感）。
+ AGH_PKG="ZWRT/package/zthird/luci-app-adguardhome"
+ python3 - <<'PY'
+ from pathlib import Path
+
+ pkg = Path("ZWRT/package/zthird/luci-app-adguardhome")
+ makefile = pkg / "Makefile"
+ s = makefile.read_text()
+ needle = '\tchmod +x "$' + '$' + '{IPKG_INSTROOT}/usr/share/AdGuardHome/"* 2>/dev/null\n'
+ addition = needle + '''\t# AdGuardHome workdir：统一为 root:root 0755。
+ \tif [ -n "$$IPKG_INSTROOT" ]; then
+ \t\tinstall -d -o 0 -g 0 -m 0755 "$$IPKG_INSTROOT/etc/AdGuardHome"
+ \telse
+ \t\tinstall -d -o 0 -g 0 -m 0755 /etc/AdGuardHome
+ \tfi
+ '''
+ if needle not in s: raise SystemExit("Makefile postinst anchor not found")
+ if "install -d -o 0 -g 0 -m 0755 /etc/AdGuardHome" not in s:
+ makefile.write_text(s.replace(needle, addition, 1))
+
+ cfg = pkg / "root/etc/config/AdGuardHome"
+ s = cfg.read_text()
+ if "list upprotect '/etc/AdGuardHome'" not in s:
+ s = s.replace(" option workdir '/etc/AdGuardHome'\n", " option workdir '/etc/AdGuardHome'\n list upprotect '/etc/AdGuardHome'\n", 1)
+ cfg.write_text(s)
+
+ defaults = pkg / "root/etc/uci-defaults/40_luci-AdGuardHome"
+ s = defaults.read_text()
+ anchor = "uci -q commit AdGuardHome\n"
+ addition = '''# 修复目录属主和权限，不改动目录内已有数据。
+ mkdir -p /etc/AdGuardHome\n chown root:root /etc/AdGuardHome\n chmod 0755 /etc/AdGuardHome
+ if ! uci -q get AdGuardHome.AdGuardHome.upprotect 2>/dev/null | grep -Fxq '/etc/AdGuardHome'; then
+ uci -q add_list AdGuardHome.AdGuardHome.upprotect='/etc/AdGuardHome'
+ fi
+ # 即使 AdGuardHome 默认关闭，也在首次启动时写入 sysupgrade 保留清单。
+ mkdir -p /lib/upgrade/keep.d
+ printf '%s\\n' /etc/AdGuardHome > /lib/upgrade/keep.d/luci-app-adguardhome
+ chmod 0644 /lib/upgrade/keep.d/luci-app-adguardhome
+ uci -q commit AdGuardHome
+ '''
+ if anchor not in s: raise SystemExit("uci-defaults commit anchor not found")
+ if "install -d -o root -g root -m 0755 /etc/AdGuardHome" not in s:
+ defaults.write_text(s.replace(anchor, addition, 1))
+
+ init = pkg / "root/etc/init.d/AdGuardHome"
+ s = init.read_text()
+ block = '''\tconfig_get binpath $CONFIGURATION binpath "/usr/bin/AdGuardHome"
+ \tconfig_get logfile $CONFIGURATION logfile ""
+ \tconfig_get workdir $CONFIGURATION workdir "/etc/AdGuardHome"
+ \tconfig_get upprotect $CONFIGURATION upprotect ""
+ \tif [ -n "$upprotect" ]; then
+ \t\tmkdir -p /lib/upgrade/keep.d
+ \t\techo -n > /lib/upgrade/keep.d/luci-app-adguardhome
+ \t\tconfig_list_foreach $CONFIGURATION upprotect _add_upprotect_file
+ \t\tsort -u /lib/upgrade/keep.d/luci-app-adguardhome -o /lib/upgrade/keep.d/luci-app-adguardhome
+ \tfi
+ '''
+ if block not in s: raise SystemExit("init upprotect block not found")
+ s = s.replace(block, "", 1)
+ anchor = '\tconfig_get_bool enabled $CONFIGURATION enabled 0\n\t# update crontab\n'
+ moved = '''\tconfig_get_bool enabled $CONFIGURATION enabled 0
+
+ \t# 即使服务关闭，也生成 sysupgrade keep.d 保留清单。
+ \tconfig_get binpath $CONFIGURATION binpath "/usr/bin/AdGuardHome"
+ \tconfig_get logfile $CONFIGURATION logfile ""
+ \tconfig_get workdir $CONFIGURATION workdir "/etc/AdGuardHome"
+ \tconfig_get upprotect $CONFIGURATION upprotect ""
+ \tif [ -n "$upprotect" ]; then
+ \t\tmkdir -p /lib/upgrade/keep.d
+ \t\techo -n > /lib/upgrade/keep.d/luci-app-adguardhome
+ \t\tconfig_list_foreach $CONFIGURATION upprotect _add_upprotect_file
+ \t\tsort -u /lib/upgrade/keep.d/luci-app-adguardhome -o /lib/upgrade/keep.d/luci-app-adguardhome
+ \tfi
+
+ \t# update crontab
+ '''
+ if anchor not in s: raise SystemExit("init start_service anchor not found")
+ init.write_text(s.replace(anchor, moved, 1))
+ print("AdGuardHome permission + upprotect patch applied")
+ PY
+ grep -nE 'AdGuardHome|upprotect|install -d -o' "$AGH_PKG/Makefile" "$AGH_PKG/root/etc/config/AdGuardHome" "$AGH_PKG/root/etc/uci-defaults/40_luci-AdGuardHome" "$AGH_PKG/root/etc/init.d/AdGuardHome" | tail -40
+ # 保留 LuCI 包的开机服务注册：init 脚本会读取 UCI enabled=0 并保持停止状态；
+ # 用户在页面启用后，重启仍可自动运行。不要删除 enable，否则用户启用后重启会失效。
+ grep -q 'AdGuardHome.*enable' ZWRT/package/zthird/luci-app-adguardhome/Makefile
+ grep -q "option enabled '0'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+ grep -q "option redirect 'none'" ZWRT/package/zthird/luci-app-adguardhome/root/etc/config/AdGuardHome
+
+ # 原生在线升级：把 Releases 检查源指向用户自己的固件仓库。
+ # fwupdate 每日检查一次；首页提醒并提供人工确认的下载、校验和刷写流程。
+ install -d ZWRT/files/etc/uci-defaults
+ cat > ZWRT/files/etc/uci-defaults/98-fwupdate <<'EOF'
+ #!/bin/sh
+ uci -q set fwupdate.main.repo='xxcccccccdswvbna/ZWRT-F7005MV3'
+ uci -q set fwupdate.main.release_prefix='zwrt-F7005MV3-pluscn-1.0-'
+ uci -q set fwupdate.main.auto_check='1'
+ uci -q commit fwupdate
+ exit 0
+ EOF
+ chmod 0755 ZWRT/files/etc/uci-defaults/98-fwupdate
+
+ # 首次启动默认简体中文，不修改用户后续手动选择。
+ install -d ZWRT/files/etc/uci-defaults
+ cat > ZWRT/files/etc/uci-defaults/99-luci-chinese <<'EOF'
+ #!/bin/sh
+ uci -q set luci.main.lang='zh_cn'
+ uci -q commit luci
+ exit 0
+ EOF
+ chmod 0755 ZWRT/files/etc/uci-defaults/99-luci-chinese
+
+ # 菜单中文名覆盖：LuCI 的 build_pagetree 按文件名排序加载 menu.d，
+ # 后加载的同名 key 覆盖先加载的，所以用 zzz- 前缀即可改名。
+ # 目标：设备管理 / 光口 / 网络 / 系统等保留页面的中文菜单名
+ # 注意本 step 的 cwd 是仓库根（未设 working-directory），不是 ZWRT/。
+ MENU_SRC="$GITHUB_WORKSPACE/files/menu.d/zzz-luci-menu-titles.json"
+ MENU_DST="ZWRT/files/usr/share/luci/menu.d"
+ test -f "$MENU_SRC" || { echo "::error::找不到 $MENU_SRC"; exit 1; }
+ install -d "$MENU_DST"
+ cp -v "$MENU_SRC" "$MENU_DST/"
+ # 合法性校验：JSON 坏了会导致整个 LuCI 菜单加载失败
+ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); \
+ print('menu override ok, %d nodes: %s' % (len(d), ', '.join(d)))" \
+ "$MENU_DST/zzz-luci-menu-titles.json"
+
+ {
+ echo "MAOFAN_SHA=$(git -C src-maofan rev-parse --short=7 HEAD)"
+ echo "ADGUARDHOME_SHA=$(git -C src-adguardhome rev-parse --short=7 HEAD)"
+ echo "SHELLCRASH_SHA=$(git -C src-shellcrash rev-parse --short=7 HEAD)"
+ } >> "$GITHUB_ENV"
+
+ echo "--- package/zthird"
+ find ZWRT/package/zthird -maxdepth 2 -name Makefile | sort
+
+ - name: Verify upstream is unmodified
+ working-directory: ZWRT
+ run: |
+ if ! git diff --quiet; then
+ echo "::error::上游源码被修改，违背纯上游编译原则"
+ git diff --stat
+ exit 1
+ fi
+ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+ echo "::error::工作树有已跟踪文件的改动"
+ git status --short --untracked-files=no
+ exit 1
+ fi
+ echo "✓ 上游已跟踪文件零改动（新增内容全部在未跟踪的 package/zthird/ 下）"
+
+ - name: Configure native updater for this firmware channel
+ working-directory: ZWRT
+ run: |
+ python3 - <<'PY'
+ from pathlib import Path
+ p = Path("package/utils/fwupdate/files/fwupdate.uc")
+ s = p.read_text()
+ old_cfg = "\t\tapi_url: s.api_url,"
+ new_cfg = "\t\tapi_url: s.api_url,\n\t\trelease_prefix: s.release_prefix,"
+ old_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases/latest', cfg.repo);"
+ new_url = "let url = cfg.api_url || sprintf('https://api.github.com/repos/%s/releases?per_page=100', cfg.repo);"
+ old_rel = "\tlet rel = err ? null : read_json(out);"
+ new_rel = """\tlet rel = err ? null : read_json(out);
+ if (!err && type(rel) == 'array') {
+ \tlet selected = null;
+ \tfor (let item in rel) {
+ \t\tif (cfg.release_prefix ? index(item.tag_name || '', cfg.release_prefix) == 0 : !selected) {
+ \t\t\tselected = item;
+ \t\t\tif (cfg.release_prefix) break;
+ \t\t}
+ \t}
+ \trel = selected;
+ }"""
+ old_status = """\t\telse
+ \t\t\tupdate = (img.parsed.hash == fw.parsed.hash) ? 'current' : 'different';"""
+ new_status = """\t\telse if (img.parsed.hash == fw.parsed.hash)
+ \t\t\tupdate = 'current';
+ \t\telse
+ \t\t\tupdate = (img.parsed.revision == cfg.ignore) ? 'ignored' : 'available';"""
+ for old, new, label in [(old_cfg,new_cfg,"config"),(old_url,new_url,"release URL"),(old_rel,new_rel,"release selection"),(old_status,new_status,"same-revision hash comparison")]:
+ if old not in s:
+ raise SystemExit("Cannot patch fwupdate: missing " + label)
+ s = s.replace(old, new, 1)
+ p.write_text(s)
+ print("fwupdate now filters releases by release_prefix")
+ PY
+ grep -n -E 'release_prefix|releases\?per_page' package/utils/fwupdate/files/fwupdate.uc
+
+ - name: Verify PON critical patches present
+ working-directory: ZWRT
+ run: |
+ # 背景：2026-12-13 的 r0-d3e7302 固件在本机 F7005MV3 上表现为 PON 卡在 O3、
+ # PLOAM tx=0（上行完全发不出去）、OMCI 无交互。上游随后修了三处：
+ # 562de7e zte-pon: fix single-BoB XG-PON O3 laser TX blackout (#215)
+ # 05062f7 zte-pon: add idempotent GPON O3 TX/SN-alloc self-heal guard (#229)
+ # 55416e4 zte: clk, pon: serialize CPU PLL/A53 mux with PON SerDes reconfig
+ # 这里做存在性断言，防止将来 pin 到旧提交或上游回退时又编出卡 O3 的固件。
+ P=target/linux/zte/patches-7.3/738-net-zx279133-gpon-dual-bob-and-omci-crc.patch
+ test -f "$P" || { echo "::error::缺少 PON 主补丁 $P"; exit 1; }
+
+ FAIL=0
+ # 这些标记都实际出现在 562de7e/05062f7 改动后的补丁里（已逐个核对计数）：
+ # sn_alloc_en SN 分配使能，O3 上行能否发出包的关键
+ # tx_enabled 发送使能
+ # 0x940cc BWmap 里 SN grant 广播槽（05062f7 曝光的诊断寄存器）
+ # aux_gpon_tx_synced 双 BOSA 辅助通道 TX 同步
+ # serdes_live cold-boot 时保护 serdes_isolate 的标志
+ # 注意不要写 burst_en —— 该词在补丁里根本不存在，会误判成缺失。
+ for pat in sn_alloc_en tx_enabled aux_gpon_tx_synced serdes_live 0x940cc; do
+ if grep -q "$pat" "$P"; then
+ echo "OK PON 补丁含 $pat"
+ else
+ echo "MISS PON 补丁缺 $pat（可能回退到有 O3 laser TX blackout 的版本）"
+ FAIL=1
+ fi
+ done
+
+ # CPU PLL / SerDes 竞态修复在 clk 补丁里
+ C=target/linux/zte/patches-7.3/100-clk-zx279133.patch
+ if [ -f "$C" ] && grep -q 'cpu_pll_transition' "$C"; then
+ echo "OK clk 补丁含 cpu_pll_transition（SerDes 竞态修复）"
+ else
+ echo "::warning::clk 补丁未见 cpu_pll_transition，可能缺少 PON SerDes 与 CPU PLL 的串行化修复"
+ fi
+
+ test "$FAIL" -eq 0 || { echo "::error::PON 关键修复缺失，停止构建"; exit 1; }
+ echo "✓ PON 关键补丁齐全"
+
+ - name: Repair luci feed pin only if it is gone upstream
+ working-directory: ZWRT
+ run: |
+ # 上游 pins fxfall/luci 到某个 commit。历史上 master 分支 pin 的
+ # 960e733f 曾被 force-push 抹掉（feeds update 报 upload-pack: not
+ # our ref），所以这里做一次探测：pin 还在就原样保留（可复现），
+ # 只有确实取不到时才回退到远端分支 HEAD。
+ # 仅调整构建配置（feeds 版本指向），不动任何源码。
+ line=$(grep -E '^src-git luci ' feeds.conf.default)
+ echo "current: $line"
+ url=$(printf '%s\n' "$line" | awk '{print $3}' | sed 's/\^.*//')
+ pin=$(printf '%s\n' "$line" | sed -n 's/.*\^\([0-9a-f]\{7,\}\).*/\1/p')
+
+ if [ -z "$pin" ]; then
+ echo "上游未 pin luci，跟随远端默认分支"
+ else
+ # ls-remote 只列分支/标签，列不出普通提交，所以用 fetch 探测 ——
+ # 这正是 feeds 实际取包的方式，能取到就说明 pin 有效。
+ # 注意 git 不接受缩写 SHA 作 fetch 目标，短 pin 无法探测，一律保留。
+ probe=$(mktemp -d)
+ if [ "${#pin}" -lt 40 ]; then
+ echo "✓ luci pin ${pin} 是缩写形式，无法探测，原样保留"
+ elif git -C "$probe" init -q 2>/dev/null && \
+ git -C "$probe" fetch --depth 1 --no-tags "$url" "$pin" >/dev/null 2>&1; then
+ echo "✓ luci pin ${pin} 可取到，保持不变（可复现）"
+ else
+ echo "::warning::luci pin ${pin} 已无法取到（可能被 force-push 抹掉），回退到分支 HEAD"
+ head_sha=$(git ls-remote "$url" refs/heads/master refs/heads/main 2>/dev/null \
+ | head -n1 | cut -f1)
+ test -n "$head_sha" || { rm -rf "$probe"; echo "::error::无法解析 ${url} 的分支 HEAD"; exit 1; }
+ sed -i -E "s|^src-git luci ${url}\^[0-9a-f]+$|src-git luci ${url}^${head_sha}|" feeds.conf.default
+ grep "src-git luci" feeds.conf.default
+ grep -q "${url}\^${head_sha}" feeds.conf.default \
+ || { rm -rf "$probe"; echo "::error::luci feed pin 改写失败"; exit 1; }
+ echo "已改写为 ${head_sha}"
+ fi
+ rm -rf "$probe"
+ fi
+
+ - name: Update and install feeds
+ working-directory: ZWRT
+ run: |
+ ./scripts/feeds update -a
+
+ # AdGuard Home：同步 OpenWrt packages 官方 v1.0.2 打包定义（源码与前端哈希均已核验）。
+ # 核心二进制仍由官方 AdGuardTeam/AdGuardHome 源码编译；不使用第三方预编译核心。
+ # 只保留核心包的二进制、运行所需 capabilities/sysctl；服务配置与 init
+ # 统一交给 luci-app-adguardhome 的 /etc/init.d/AdGuardHome，避免大小写两套服务并存。
+ python3 - <<'PY'
+ from pathlib import Path
+ p = Path("feeds/packages/net/adguardhome/Makefile")
+ s = p.read_text()
+ replacements = [
+ ("PKG_VERSION:=1.0.0", "PKG_VERSION:=1.0.2"),
+ ("PKG_HASH:=fb7b67a40bcd81063cf0f7fbc5c27cd5ae71cc6434a4b5342885ebb3e51586d6",
+ "PKG_HASH:=9d50be5eec8527b6fe4cdb62f7e9a7329964698625056688cb2ab5daab6cc29b"),
+ ("FRONTEND_HASH:=70537426c7438ccce1f0997843676042bd01a7fa09cd5cd1a464bcb9e65152c5",
+ "FRONTEND_HASH:=aac615d53d86b821038937614b1746193fb1e7a92eb1a11943580476d9a16c92"),
+ ]
+ for old, new in replacements:
+ if old in s:
+ s = s.replace(old, new, 1)
+ elif new not in s:
+ raise SystemExit("AdGuardHome package definition changed unexpectedly; missing: " + old)
+ # 核心包不再安装第二套 UCI 配置/init/uci-defaults；LuCI app 是唯一服务管理器。
+ s = s.replace("/etc/adguardhome/adguardhome.yaml\n/etc/config/adguardhome\n", "")
+ s = s.replace("\t$(INSTALL_DIR) $(1)/etc/config\n\t$(INSTALL_CONF) ./files/adguardhome.conf $(1)/etc/config/adguardhome\n", "")
+ s = s.replace("\t$(INSTALL_DIR) $(1)/etc/init.d\n\t$(INSTALL_BIN) ./files/adguardhome.init $(1)/etc/init.d/adguardhome\n", "")
+ s = s.replace("\t$(INSTALL_DIR) $(1)/etc/uci-defaults\n\t$(INSTALL_BIN) ./files/adguardhome.defaults $(1)/etc/uci-defaults/adguardhome\n", "")
+ if "/etc/init.d/adguardhome" in s or "/etc/config/adguardhome" in s:
+ raise SystemExit("AdGuardHome duplicate lowercase service/config still present in package recipe")
+ if "PKG_VERSION:=1.0.2" not in s or "PKG_HASH:=9d50be5eec8527b6fe4cdb62f7e9a7329964698625056688cb2ab5daab6cc29b" not in s or "FRONTEND_HASH:=aac615d53d86b821038937614b1746193fb1e7a92eb1a11943580476d9a16c92" not in s:
+ raise SystemExit("AdGuardHome v1.0.2 version/hash verification failed")
+ p.write_text(s)
+ print("✓ AdGuardHome core pinned to official v1.0.2 source + frontend hashes")
+ print("✓ lowercase adguardhome init/config/defaults removed; LuCI service owns lifecycle")
+ PY
+
+ ./scripts/feeds install -a
+
+
+ - name: Restore ccache & dl cache
+ uses: actions/cache@v4
+ with:
+ # 缓存两样：
+ # ZWRT/dl —— 源码压缩包，省下载时间
+ # ZWRT/.ccache —— 编译出的目标文件，省编译时间（真正的大头）
+ # ⚠️ 绝不能缓存 ZWRT/dl/go-mod-cache！
+ # 它是 Go 的模块缓存，含摘要与目录结构状态。跨环境恢复后
+ # go 会认为模块「已存在」而跳过下载，但实际文件可能残缺，
+ # 于是 dae 编译时出现大量：
+ # no required module provides package .../internal/xxx
+ # module ... found, but does not contain package ...
+ # build constraints exclude all Go files in .../pkg/cert
+ # 这些报错看着像源码问题，其实是缓存污染。
+ # 因此下面改用 path 列表 + 构建前清理来保证干净。
+ path: |
+ ZWRT/dl
+ ZWRT/.ccache
+ key: zwrt-${{ env.DEVICE }}-${{ env.VARIANT }}-${{ hashFiles('.github/workflows/build-f7005mv3-full.yml') }}-${{ github.run_id }}
+ restore-keys: |
+ zwrt-${{ env.DEVICE }}-${{ env.VARIANT }}-${{ hashFiles('.github/workflows/build-f7005mv3-full.yml') }}-
+ zwrt-${{ env.DEVICE }}-${{ env.VARIANT }}-
+ zwrt-${{ env.DEVICE }}-
+
+ - name: Purge poisoned Go module cache
+ working-directory: ZWRT
+ run: |
+ # actions/cache 无法排除子目录，只能在恢复后删除。
+ # go-mod-cache 会污染 Go 的模块解析，必须每次构建前清掉，
+ # 让它从 dl/ 里的源码压缩包与网络重新拉取。
+ if [ -d dl/go-mod-cache ]; then
+ echo "清理 dl/go-mod-cache（$(du -sh dl/go-mod-cache 2>/dev/null | cut -f1)）"
+ rm -rf dl/go-mod-cache
+ fi
+ mkdir -p dl/go-mod-cache
+ echo "✓ dl/go-mod-cache 已重置为空"
+ # 顺带清掉可能残留的模块锁
+ find dl -maxdepth 2 -name '*.lock' -o -maxdepth 2 -name '.lock' 2>/dev/null | head -5 || true
+
+ - name: Prepare ccache directory
+ run: |
+ mkdir -p ZWRT/.ccache
+ ccache --version | head -1
+ echo "CCACHE_DIR=$CCACHE_DIR"
+ ccache -s || true
+
+ - name: Configure ${{ env.DEVICE_LABEL }} + PlusCN 1.0 packages
+ working-directory: ZWRT
+ run: |
+ # 上游树有约 170 条 Kconfig 递归依赖，解析顺序偶尔会丢掉 prompt 被隐藏的符号，
+ # 所以配置阶段做一次符号校验 + 一次重试。
+ cat > .config <<EOF
+ CONFIG_TARGET_zte=y
+ CONFIG_TARGET_zte_zx279133=y
+ CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
+ CONFIG_TARGET_ROOTFS_INITRAMFS=y
+ CONFIG_LUCI_LANG_zh_Hans=y
+
+ # 仅保留 ccache 所需的 DEVEL；不启用代理 / BPF 透明代理专用组件
+ CONFIG_DEVEL=y
+ CONFIG_CCACHE=y
+ CONFIG_BPF_TOOLCHAIN_HOST=y
+
+ # 猫饭面板：保留主题、首页仪表盘与原生后端
+ CONFIG_PACKAGE_luci-theme-maofan=y
+ CONFIG_PACKAGE_luci-app-maofan=y
+ CONFIG_PACKAGE_maofan-data=y
+ CONFIG_PACKAGE_maofan-stun=y
+ CONFIG_PACKAGE_ucode-mod-socket=y
+ CONFIG_PACKAGE_luci-mod-dashboard=y
+ # ZWRT 原生在线升级：LuCI 首页提示 + GitHub Release 校验升级
+ CONFIG_PACKAGE_fwupdate=y
+ CONFIG_PACKAGE_luci-app-fwupdate=y
+ # Home Assistant FaserF ha-openwrt v2.6.1：Ubus HTTP 接入及文件读取基础依赖
+ CONFIG_PACKAGE_uhttpd-mod-ubus=y
+ CONFIG_PACKAGE_rpcd-mod-file=y
+
+ =y
+ =y
+ =y
+ =y
+
+ # AdGuard Home 官方核心 v1.0.2 + 中文 LuCI 管理页；单一 LuCI 服务管理器，默认关闭且不接管 DNS
+ CONFIG_PACKAGE_adguardhome=y
+ CONFIG_PACKAGE_luci-app-adguardhome=y
+ CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
+
+ # ShellCrash 官方安装脚本需要 curl 下载运行文件；不预装代理内核/规则
+ CONFIG_PACKAGE_curl=y
+
+ # ShellCrash nftables TProxy：删除 Prism 后独立保留其原先自动引入的内核模块依赖
+ CONFIG_PACKAGE_kmod-nft-tproxy=y
+ CONFIG_PACKAGE_kmod-nft-socket=y
+ # UPnP：仅 nftables 后端，默认配置保持 enabled=0
+ CONFIG_PACKAGE_miniupnpd-nftables=y
+ CONFIG_PACKAGE_luci-app-upnp=y
+ CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+ # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
+ # CONFIG_PACKAGE_luci-app-prism is not set
+ # CONFIG_PACKAGE_luci-app-lumen is not set
+ # CONFIG_PACKAGE_luci-app-wolmon is not set
+ # CONFIG_PACKAGE_luci-app-flowproxy is not set
+
+ EOF
+
+ check() {
+ echo "--- 关键符号"
+ grep -E '^CONFIG_(TARGET_zte|DEVEL|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|PACKAGE_(luci-app|luci-theme|luci-i18n))' .config | sort
+ echo "--- 逐个校验"
+ FAIL=0
+ for sym in \
+ CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE} \
+ CONFIG_TARGET_ROOTFS_INITRAMFS \
+ CONFIG_LUCI_LANG_zh_Hans \
+ CONFIG_PACKAGE_luci-theme-maofan \
+ CONFIG_PACKAGE_luci-app-maofan \
+ CONFIG_PACKAGE_maofan-data \
+ CONFIG_PACKAGE_maofan-stun \
+ CONFIG_PACKAGE_ucode-mod-socket \
+ CONFIG_PACKAGE_luci-mod-dashboard \
+ CONFIG_PACKAGE_fwupdate \
+ CONFIG_PACKAGE_luci-app-fwupdate \
+ CONFIG_PACKAGE_uhttpd-mod-ubus \
+ CONFIG_PACKAGE_rpcd-mod-file \
+ \
+ \
+ \
+ \
+ CONFIG_PACKAGE_adguardhome \
+ CONFIG_PACKAGE_luci-app-adguardhome \
+ CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn \
+ CONFIG_PACKAGE_curl \
+ CONFIG_PACKAGE_miniupnpd-nftables \
+ CONFIG_PACKAGE_luci-app-upnp \
+ CONFIG_PACKAGE_luci-i18n-upnp-zh-cn \
+ CONFIG_PACKAGE_kmod-nft-tproxy \
+ CONFIG_PACKAGE_kmod-nft-socket \
+ CONFIG_CCACHE \
+ CONFIG_BPF_TOOLCHAIN_HOST
+ do
+ if grep -qx "${sym}=y" .config; then
+ echo "OK ${sym}"
+ else
+ echo "MISS ${sym}"
+ FAIL=1
+ fi
+ done
+ if grep -qx 'CONFIG_USE_LLVM_BUILD=y' .config; then
+ echo "BAD 回退到源码编译 LLVM（CONFIG_USE_LLVM_BUILD=y），会多花一小时"
+ FAIL=1
+ fi
+ return $FAIL
+ }
+
+ make defconfig 2>&1 | tee defconfig.log
+ echo "--- defconfig WARNING"
+ grep -i '^warning' defconfig.log || echo "(无)"
+
+ if ! check; then
+ echo "==> 第一轮有符号被 Kconfig 丢弃，追加后重跑一次 defconfig"
+ cat >> .config <<EOF
+ CONFIG_LUCI_LANG_zh_Hans=y
+ CONFIG_DEVEL=y
+ CONFIG_CCACHE=y
+ CONFIG_BPF_TOOLCHAIN_HOST=y
+ # 猫饭面板：保留主题、首页仪表盘与原生后端
+ CONFIG_PACKAGE_luci-theme-maofan=y
+ CONFIG_PACKAGE_luci-app-maofan=y
+ CONFIG_PACKAGE_maofan-data=y
+ CONFIG_PACKAGE_maofan-stun=y
+ CONFIG_PACKAGE_ucode-mod-socket=y
+ CONFIG_PACKAGE_luci-mod-dashboard=y
+ # Home Assistant FaserF ha-openwrt v2.6.1：Ubus HTTP 接入及文件读取基础依赖
+ CONFIG_PACKAGE_uhttpd-mod-ubus=y
+ CONFIG_PACKAGE_rpcd-mod-file=y
+
+ =y
+ =y
+ =y
+ =y
+ CONFIG_PACKAGE_adguardhome=y
+ CONFIG_PACKAGE_luci-app-adguardhome=y
+ CONFIG_PACKAGE_luci-i18n-adguardhome-zh-cn=y
+ CONFIG_PACKAGE_curl=y
+ CONFIG_PACKAGE_miniupnpd-nftables=y
+ CONFIG_PACKAGE_luci-app-upnp=y
+ CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+ CONFIG_PACKAGE_kmod-nft-tproxy=y
+ CONFIG_PACKAGE_kmod-nft-socket=y
+ # 明确禁用本定制版不需要的四个 LuCI 插件；最终还会对镜像 manifest 做反向验收。
+ # CONFIG_PACKAGE_luci-app-prism is not set
+ # CONFIG_PACKAGE_luci-app-lumen is not set
+ # CONFIG_PACKAGE_luci-app-wolmon is not set
+ # CONFIG_PACKAGE_luci-app-flowproxy is not set
+ EOF
+ make defconfig 2>&1 | tee -a defconfig.log
+ if ! check; then
+ echo "::error::关键符号第二轮仍未生效，停止构建（见 defconfig.log）"
+ exit 1
+ fi
+ fi
+ echo "✓ 全部关键符号就绪"
+ echo "ARCH=$(grep -oP '(?<=^CONFIG_TARGET_ARCH_PACKAGES=")[^"]+' .config || true)"
+
+ - name: Download sources
+ working-directory: ZWRT
+ run: |
+ make -j"$(nproc)" download
+ # 清掉下载失败留下的空/残缺文件，避免下次 ccache 命中后被误用
+ find dl -size -1024c -exec rm -f {} \; 2>/dev/null || true
+
+ - name: Build firmware
+ working-directory: ZWRT
+ env:
+ CCACHE_DIR: ${{ github.workspace }}/ZWRT/.ccache
+ run: |
+ set -o pipefail
+ ccache -z || true
+
+ GO_MOD_CACHE="dl/go-mod-cache"
+ mkdir -p "$GO_MOD_CACHE"
+
+ # ---------------------------------------------------------------
+ # Go 模块缓存污染的兜底重试。
+ # 主修复在「Purge poisoned Go module cache」步骤：每次构建前清空
+ # dl/go-mod-cache，避免 actions/cache 恢复进来的残缺模块导致 dae
+ # 报 no required module / does not contain package /
+ # build constraints exclude all Go files。
+ # 这里保留一层兜底：万一污染在使用过程中再次产生（例如某次
+ # make download 中断留下了半个模块），失败时清空缓存再来一次。
+ # ---------------------------------------------------------------
+ module_broken() {
+ grep -qE 'no required module provides package|does not contain package|build constraints exclude all Go files' build.log 2>/dev/null
+ }
+
+ : > build.log
+ OK=0
+
+ echo "===== 第一次构建（并行）====="
+ if make -j"$(nproc)" 2>&1 | tee -a build.log; then
+ OK=1
+ else
+ echo "::warning::并行构建失败，用 -j1 重跑以拿到完整报错"
+ if make -j1 V=s 2>&1 | tee -a build.log; then
+ OK=1
+ fi
+ fi
+
+ if [ "$OK" -eq 0 ] && module_broken; then
+ echo "::warning::判定为 Go 模块缓存残缺 → 清空 go-mod-cache 后重试"
+ rm -rf "$GO_MOD_CACHE"
+ mkdir -p "$GO_MOD_CACHE"
+ echo "===== 清缓存后重新下载并构建 ====="
+ if make -j"$(nproc)" download 2>&1 | tee -a build.log \
+ && make -j"$(nproc)" 2>&1 | tee -a build.log; then
+ OK=1
+ fi
+ fi
+
+ df -h /
+ echo "===== ccache 命中率 ====="
+ ccache -s || true
+
+ if [ "$OK" -eq 0 ]; then
+ echo "::error::构建失败，见上方 build.log 与随附产物"
+ exit 1
+ fi
+
+ - name: Verify image packages
+ working-directory: ZWRT
+ run: |
+ man=$(find bin/targets -type f -name '*.manifest' ! -path '*/packages/*' | sort | head -1)
+ echo "manifest: $man"
+ test -f "$man" || { echo "::error::没找到 manifest"; exit 1; }
+ for p in \
+ luci-theme-maofan luci-app-maofan maofan-data maofan-stun luci-mod-dashboard \
+ \
+ adguardhome luci-app-adguardhome luci-i18n-adguardhome-zh-cn \
+ miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn \
+ curl \
+ kmod-nft-tproxy kmod-nf-tproxy kmod-nft-socket \
+ fwupdate luci-app-fwupdate
+ do
+ if grep -qE "^${p} " "$man"; then
+ echo "OK 镜像包含 $p"
+ else
+ echo "::error::镜像里没有 $p"
+ exit 1
+ fi
+ done
+
+ # 核心版本验收：不能只检查包名，必须确认最终镜像确实带入官方 v1.0.2。
+ if grep -qE '^adguardhome[[:space:]]+-[[:space:]]+1\.0\.2([.-]|$)' "$man"; then
+ echo "OK 镜像内 AdGuard Home 核心版本为官方 v1.0.2"
+ else
+ echo "::error::镜像内 AdGuard Home 核心不是官方 v1.0.2"
+ grep -E '^adguardhome[[:space:]]' "$man" || true
+ exit 1
+ fi
+
+ # 反向验收：用户实测无用的组件不得进入最终固件镜像。
+ for p in \
+ lucky luci-app-lucky luci-i18n-lucky-zh-cn \
+ tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
+ nlbwmon luci-app-nlbwmon luci-i18n-nlbwmon-zh-cn \
+ mosdns luci-app-mosdns luci-i18n-mosdns-zh-cn \
+ v2ray-geoip v2ray-geosite geo2txt
+ do
+ if grep -qE "^${p} " "$man"; then
+ echo "::error::最终镜像意外包含已移除组件 $p"
+ exit 1
+ else
+ echo "OK 镜像未包含已移除组件 $p"
+ fi
+ done
+
+ # 反向验收：四个明确排除的插件任何一个进入最终镜像，都必须让构建失败。
+ for p in luci-app-prism luci-app-lumen luci-app-wolmon luci-app-flowproxy; do
+ if grep -qE "^${p} " "$man"; then
+ echo "::error::最终镜像意外包含禁用插件 $p"
+ exit 1
+ else
+ echo "OK 镜像未包含禁用插件 $p"
+ fi
+ done
+
+ - name: Collect images
+ working-directory: ZWRT
+ run: |
+ mkdir -p ../out
+ find bin/targets -type f -print | sort
+ find bin/targets -type f \( -name '*sysupgrade*' -o -name '*.itb' \
+ -o -name 'sha256sums' -o -name '*.manifest' -o -name 'profiles.json' \) \
+ -exec cp -v {} ../out/ \;
+ ls -lh ../out
+ du -sh ../out
+ echo "IMAGE_COUNT=$(find ../out -type f | wc -l)" >> "$GITHUB_ENV"
+
+ - name: Prepare native online-upgrade asset
+ working-directory: ZWRT
+ run: |
+ set -eu
+ RELEASE_FILE=$(find build_dir/target-* -path '*/etc/openwrt_release' -type f | head -n 1)
+ test -n "$RELEASE_FILE" || { echo "::error::找不到构建根文件系统的 /etc/openwrt_release"; exit 1; }
+ REV=$(awk -F"'" '/^DISTRIB_REVISION=/{print $2; exit}' "$RELEASE_FILE")
+ echo "DISTRIB_REVISION=$REV"
+ if ! printf '%s\n' "$REV" | grep -Eq '^r[0-9]+(\+[0-9]+)?-[0-9a-f]+$'; then
+ echo "::error::DISTRIB_REVISION 不符合 fwupdate 识别格式：$REV"
+ cat "$RELEASE_FILE"
+ exit 1
+ fi
+ SYSUPGRADE=$(find bin/targets -type f -name '*sysupgrade.bin' | head -n 1)
+ test -n "$SYSUPGRADE" || { echo "::error::找不到 sysupgrade 镜像"; exit 1; }
+ cp -f "$SYSUPGRADE" "../out/f7005mv3-sysupgrade-$REV.bin"
+ sha256sum "../out/f7005mv3-sysupgrade-$REV.bin"
+ echo "✓ 已生成 fwupdate 可识别的唯一升级资产：f7005mv3-sysupgrade-$REV.bin"
+
+ - name: Upload firmware artifact
+ uses: actions/upload-artifact@v4
+ with:
+ name: zwrt-${{ env.DEVICE_LABEL }}-${{ env.VARIANT }}-${{ env.UPSTREAM_SHA }}
+ path: out/
+ if-no-files-found: error
+ retention-days: 30
+
+ - name: Upload build log on failure
+ if: failure()
+ uses: actions/upload-artifact@v4
+ with:
+ name: build-log-${{ github.run_number }}
+ path: |
+ ZWRT/build.log
+ ZWRT/defconfig.log
+ if-no-files-found: ignore
+ retention-days: 7
+
+ - name: Publish release
+ if: success()
+ env:
+ GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ CUSTOM_TAG: ${{ inputs.tag }}
+ REPO: ${{ github.repository }}
+ run: |
+ # 防止较早排队的旧构建在新提交之后发布过期固件。
+ CURRENT_SHA=$(gh api "repos/${REPO}/commits/${GITHUB_REF_NAME}" --jq '.sha')
+ if [ "$CURRENT_SHA" != "$GITHUB_SHA" ]; then
+ echo "::warning::分支已有更新提交，当前旧构建不发布 Release"
+ exit 0
+ fi
+ TAG="${RELEASE_TAG}"
+ test -n "$TAG" || { echo "::error::固件镜像中未生成 RELEASE_TAG"; exit 1; }
+
+ ASSETS=$(cd out && ls -1 | sed 's/^/- `/; s/$/`/')
+ NOTES=$(cat <<EOF
+ **${DEVICE_LABEL} PlusCN 1.0**：面向 ZTE ZXHN F7005MV3 的精简自用版，保留 ZWRT 上游底层适配与猫饭主题面板，仅追加 AdGuard Home 与 UPnP。
+
+ | 项目 | 内容 |
+ |---|---|
+ | 固件上游 | [${UPSTREAM}](https://github.com/${UPSTREAM}) \`${UPSTREAM_FULL_SHA}\` |
+ | 设备 | \`${DEVICE}\`（ZTE ZXHN F7005MV3） |
+ | 构建 | [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) |
+
+ | 镜像版本 | `${RELEASE_TAG}` |
+ | 镜像构建时间 | `${BUILD_TIME_BEIJING}`（北京时间，已写入 /etc/openwrt_release） |
+ | 本仓库源码 Commit | `${REPO_SHA}` |
+
+ ### 保留内容
+ - ZWRT 原生 F7005MV3 设备支持、PON / OMCI / PPPoE、NPU 与硬件加速相关上游代码。
+ - 猫饭主题与首页面板（\`luci-theme-maofan\`、\`luci-app-maofan\`、\`maofan-data\`、\`maofan-stun\`）。
+
+ ### PlusCN 增加
+ - Home Assistant 社区集成 FaserF/ha-openwrt v2.6.1：预装 `uhttpd-mod-ubus` 与 `rpcd-mod-file`，支持 Ubus HTTP/HTTPS 接入及文件读取能力。
+ - AdGuard Home 官方核心 v1.0.2（OpenWrt 官方源码打包定义）与中文 LuCI 管理页；统一由 LuCI 服务管理，默认关闭、不接管 dnsmasq、不抢占 53 端口；可与用户独立安装的 ShellCrash 配合配置 DNS 上游。
+ - ShellCrash 官方安装脚本（\`shellcrash-install\`）；只内置安装脚本，不打包 ShellCrash 运行文件、Mihomo / Sing-box 核心或规则库，首次安装时再从官方源下载。
+ - miniupnpd nftables 后端、UPnP 中文管理页；默认关闭。
+
+ 不打包 Prism / FlowProxy / dae、ShellCrash 代理内核、规则库、WireGuard、WoL 监控及 USB 4G/5G 拨号等非本版本需求组件。ShellCrash 安装脚本已内置，执行 \`shellcrash-install\` 后按提示安装；代理内核仍由用户自行下载。
+
+ ### 产物
+ ${ASSETS}
+
+ \`*sysupgrade.bin\` 用于网页升级，\`*initramfs.itb\` 用于 TTL/TFTP 内存引导。
+ 刷机前请阅读上游 [docs/README.md](https://github.com/${UPSTREAM}/blob/${UPSTREAM_REF}/docs/README.md) 的分区红线。
+ EOF
+ )
+
+ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+ echo "release $TAG 已存在，覆盖资产"
+ gh release upload "$TAG" out/* --repo "$REPO" --clobber
+ else
+ gh release create "$TAG" out/* --repo "$REPO" \
+ --title "ZWRT ${DEVICE_LABEL} ${VARIANT} ${TAG}" \
+ --notes "$NOTES" \
+ --target "$GITHUB_SHA"
+ fi
+ echo "https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+ - name: Keep newest 3 PlusCN releases
+ if: success()
+ env:
+ GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ REPO: ${{ github.repository }}
+ run: |
+ # 仅清理 PlusCN 自己的 tag，绝不触碰 full / plus / plain 版本。
+ prefix="zwrt-${DEVICE_LABEL}-${VARIANT}-"
+ gh api --paginate "repos/${REPO}/releases?per_page=100" \
+ --jq '.[].tag_name' \
+ | awk -v prefix="${prefix}" 'index($0, prefix) == 1' \
+ | sort \
+ | head -n -3 \
+ | while read -r tag; do
+ echo "删除旧 PlusCN Release: $tag"
+ gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes
+ done
+ echo "PlusCN 清理完成：仅保留最新 3 份"
+
+ - name: Summary
+ if: always()
+ run: |
+ {
+ printf '%s\n' "### ZWRT ${DEVICE_LABEL} / ${VARIANT}"
+ printf '%s\n' ""
+ printf '%s\n' "- 上游: ${UPSTREAM}@${UPSTREAM_FULL_SHA:-${UPSTREAM_SHA}}"
+ printf '%s\n' "- 设备: ${DEVICE}"
+ printf '%s\n' "- 主题: luci-theme-maofan"
+ printf '%s\n' "- DNS: AdGuard Home（默认不接管 DNS）"
+ printf '%s\n' "- UPnP: miniupnpd nftables（默认关闭）"
+ printf '%s\n' "- ShellCrash: 仅内置官方安装脚本，内核/规则需自行下载"
+ printf '%s\n' "- 结果: ${{ job.status }}"
+ printf '%s\n' "- 产物数: ${IMAGE_COUNT:-0}"
+ printf '%s\n' "- Release: ${RELEASE_TAG:-（未发布）}"
+ } >> "$GITHUB_STEP_SUMMARY"
