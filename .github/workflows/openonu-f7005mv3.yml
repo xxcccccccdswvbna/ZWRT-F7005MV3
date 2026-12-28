@@ -20,6 +20,11 @@ jobs:
     name: Build F7005MV3 + PlusCN packages (Linux 7.4-rc6)
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/openonu-src/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
     steps:
       - name: Checkout experiment branch
         uses: actions/checkout@v6
@@ -47,7 +52,7 @@ jobs:
           libncurses-dev libssl-dev libelf-dev libdw-dev libzstd-dev zlib1g-dev \
           python3-dev python3-setuptools python3-pyelftools swig rsync unzip \
           wget curl file time xsltproc zstd xz-utils cmake ninja-build pkg-config \
-          cpio bc kmod libgnutls28-dev uuid-dev device-tree-compiler u-boot-tools
+          cpio bc kmod libgnutls28-dev uuid-dev device-tree-compiler u-boot-tools ccache
           clang --version
           ld.lld --version
           llvm-objcopy --version
@@ -79,6 +84,29 @@ jobs:
           python3 scripts/patch-feeds.py --strict
           ./scripts/feeds update -i
           ./scripts/feeds install -a
+
+      - name: Restore OpenONU download and compiler caches
+        uses: actions/cache@v4
+        with:
+          # dl：复用已下载的源码包；.ccache：复用已编译的目标文件。
+          # 不缓存整个源码树/build_dir，避免恢复旧配置和旧目标文件。
+          path: |
+            openonu-src/dl
+            openonu-src/.ccache
+          key: openonu-${{ runner.os }}-${{ hashFiles('.github/workflows/openonu-f7005mv3.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            openonu-${{ runner.os }}-${{ hashFiles('.github/workflows/openonu-f7005mv3.yml') }}-
+            openonu-${{ runner.os }}-
+
+      - name: Prepare ccache and clear transient Go cache
+        working-directory: openonu-src
+        run: |
+          mkdir -p dl .ccache
+          # Go 模块缓存不跨运行复用，避免残缺模块导致不可复现的构建错误。
+          rm -rf dl/go-mod-cache
+          mkdir -p dl/go-mod-cache
+          ccache --version
+          ccache -s || true
 
       - name: Import PlusCN packages and user scripts
         run: |
@@ -167,6 +195,12 @@ jobs:
           PLUSCN_CONFIG
           } > .config
 
+          # Enable compiler cache; the persistent .ccache directory is restored above.
+          cat >> .config <<'CCACHE_CONFIG'
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          CCACHE_CONFIG
+
           # Remove upstream extras that were previously excluded from the user's daily firmware.
           for pkg in tailscale dae dae-geoip dae-geosite xray-core xray-tproxy v2ray-geoip v2ray-geosite \
           zte-audit luci-app-zte-audit zte-iptv-omcproxy zte-iptv-msd luci-app-zte-iptv \
@@ -204,6 +238,8 @@ jobs:
           assert_cfg 'CONFIG_TARGET_ROOTFS_INITRAMFS=y'
           assert_cfg 'CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y'
           assert_cfg 'CONFIG_TARGET_ROOTFS_SQUASHFS=y'
+          assert_cfg 'CONFIG_DEVEL=y'
+          assert_cfg 'CONFIG_CCACHE=y'
           assert_cfg 'CONFIG_PACKAGE_luci-theme-openonu=y'
           for sym in \
           CONFIG_PACKAGE_luci-theme-maofan CONFIG_PACKAGE_luci-app-maofan \
@@ -235,7 +271,10 @@ jobs:
       - name: Compile F7005MV3 firmware
         working-directory: openonu-src
         run: |
+          ccache -z || true
           env -u CI -u GITHUB_ACTIONS make -j"$(nproc)" || env -u CI -u GITHUB_ACTIONS make -j1 V=s
+          echo "=== Compiler cache statistics ==="
+          ccache -s || true
           df -h
 
       - name: Collect and validate F7005MV3 images
